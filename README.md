@@ -730,14 +730,6 @@ comparison.
 |                   |                       |           |        |         |
 |                   |                       |           |        |         |
 
-| DODO V1 | DEX     | Pair      | Gas    | %     |
-| ------- | ------- | --------- | ------ | ----- |
-| Settler | DODO V1 | USDC/WETH | 293194 | 0.00% |
-|         |         |           |        |       |
-|         |         |           |        |       |
-|         |         |           |        |       |
-|         |         |           |        |       |
-
 | Buy token fee     | DEX        | Pair      | Gas    | %     |
 | ----------------- | ---------- | --------- | ------ | ----- |
 | Settler - custody | Uniswap V3 | USDC/WETH | 167661 | 0.00% |
