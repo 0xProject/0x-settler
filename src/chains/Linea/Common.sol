@@ -43,7 +43,7 @@ abstract contract LineaMixin is FreeMemory, SettlerBase {
     function _dispatch(uint256 i, uint256 action, bytes calldata data, AllowedSlippage memory slippage)
         internal
         virtual
-        override(SettlerSwapAbstract, SettlerBase)
+        override(/* SettlerSwapAbstract, */ SettlerBase)
         DANGEROUS_freeMemory
         returns (bool)
     {
