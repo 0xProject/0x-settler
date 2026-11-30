@@ -189,7 +189,6 @@ interface ISettlerActions {
         uint256 minBuyAmount
     ) external;
 
-    function DODOV1(address sellToken, uint256 ppm, address pool, bool quoteForBase, uint256 minBuyAmount) external;
     function DODOV2(
         address recipient,
         address sellToken,

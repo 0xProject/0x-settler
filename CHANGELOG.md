@@ -2,6 +2,13 @@
 
 ### Breaking changes
 
+* Remove `DODOV1` action from all chains:
+  * Arbitrum
+  * Bnb
+  * Linea
+  * Mainnet
+  * Polygon
+
 ### Non-breaking changes
 
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`

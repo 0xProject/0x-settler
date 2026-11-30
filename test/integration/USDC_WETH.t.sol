@@ -9,7 +9,6 @@ import {UniswapV2PairTest} from "./UniswapV2PairTest.t.sol";
 import {UniswapV3PairTest} from "./UniswapV3PairTest.t.sol";
 import {UniswapV4PairTest} from "./UniswapV4PairTest.t.sol";
 import {CurveTricryptoPairTest} from "./CurveTricryptoPairTest.t.sol";
-import {DodoV1PairTest} from "./DodoV1PairTest.t.sol";
 import {MaverickV2PairTest} from "./MaverickV2PairTest.t.sol";
 import {SettlerBasePairTest} from "./SettlerBasePairTest.t.sol";
 import {AttestPairTest} from "./AttestPairTest.t.sol";
@@ -35,7 +34,6 @@ contract USDCWETHTest is
     UniswapV3PairTest,
     UniswapV4PairTest,
     CurveTricryptoPairTest,
-    DodoV1PairTest,
     MaverickV2PairTest,
     TokenTransferTest,
     Permit2TransferTest,
@@ -111,14 +109,6 @@ contract USDCWETHTest is
         returns (uint256)
     {
         return super._testBlockNumber();
-    }
-
-    function dodoV1Pool() internal pure override returns (address) {
-        return 0x75c23271661d9d143DCb617222BC4BEc783eff34;
-    }
-
-    function dodoV1Direction() internal pure override returns (bool) {
-        return true;
     }
 
     function uniswapV3Path() internal view override returns (bytes memory) {
