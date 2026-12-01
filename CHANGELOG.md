@@ -18,6 +18,8 @@
   through 12 are `0xfc`) as recipient (except in `BASIC`)
 * Reduce the deployed size of every Tempo Settler by emitting the recipient check
   once instead of at each call site
+* Reduce the gas cost of TIP-20 transfers on Tempo by asking the address registry
+  to resolve the recipient only when it is a virtual address
 
 ## 2026-11-24
 

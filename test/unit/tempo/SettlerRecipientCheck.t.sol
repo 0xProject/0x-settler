@@ -499,6 +499,8 @@ contract TempoRecipientCheckUnitTest is Test {
     IERC20 private constant TIP20 = IERC20(0x20C0000000000000000000000000000000000001);
     // Zone 7, key version 1: the worked example in TIP-1094.
     address payable private constant ZONE_DEPOSIT_ADDRESS = payable(0x00000007fcFCFCfcfcFcfCFcfC015A951Fcc7419);
+    // A TIP-1022 virtual address: master id 0x12345678, user tag 0xabcdef012345.
+    address private constant VIRTUAL_ADDRESS = 0x12345678fDFDfDfDfdFdFdfdfDFDaBCdeF012345;
 
     TempoRecipientCheckHarness private harness;
 
@@ -618,8 +620,8 @@ contract TempoRecipientCheckUnitTest is Test {
             0x00000007fcfcfcfcFCFcFcfCfD015A951FCc7419,
             0x0000000700FCFCFcFCFcFcFcFCfC5a951fCc7419
         ];
+        _mockNoReceivePolicy();
         for (uint256 i; i < nearMisses.length; i++) {
-            _mockNoReceivePolicy(nearMisses[i]);
             harness.checkRecipient(makeAddr("pool"), nearMisses[i], TIP20);
         }
     }
@@ -640,15 +642,59 @@ contract TempoRecipientCheckUnitTest is Test {
         settler = TempoSettler(payable(deployCode("TakerSubmitted.sol:TempoSettler", abi.encode(bytes20(0)))));
         deployCodeTo("MockERC20", abi.encode("TIP20", "TIP20", 6), address(TIP20));
         MockERC20(address(TIP20)).mint(address(settler), 1 ether);
-        _mockNoReceivePolicy(ZONE_DEPOSIT_ADDRESS);
+        _mockNoReceivePolicy();
     }
 
-    // Forge does not run Tempo's precompiles. These answers are the ones the precompiles give for
-    // an address that is not a TIP-1022 virtual address and has set no receive policy.
-    function _mockNoReceivePolicy(address recipient) private {
+    function test_RecipientCheck_OrdinaryRecipient_SkipsAddressRegistry() public {
+        // The last two differ from a virtual address in the first and in the last byte of the
+        // ten-byte marker.
+        address[3] memory recipients = [
+            makeAddr("recipient"),
+            0x12345678fcfdFDFdfdFDfDFdFdFdaBCdEf012345,
+            0x12345678FdfdfdfdFDFdFdfDFdfcABCDEf012345
+        ];
+        address sender = makeAddr("pool");
+        _mockNoReceivePolicy();
+        vm.expectCall(ADDRESS_REGISTRY, abi.encodeWithSelector(ITempoAddressRegistry.resolveRecipient.selector), 0);
+        for (uint256 i; i < recipients.length; i++) {
+            vm.expectCall(
+                TIP403_REGISTRY,
+                abi.encodeCall(ITempoReceivePolicy.validateReceivePolicy, (TIP20, sender, recipients[i])),
+                1
+            );
+            harness.checkRecipient(sender, recipients[i], TIP20);
+        }
+    }
+
+    function test_RecipientCheck_VirtualAddress_ChecksMaster() public {
+        address sender = makeAddr("pool");
+        address master = makeAddr("master");
         vm.mockCall(
-            ADDRESS_REGISTRY, abi.encodeCall(ITempoAddressRegistry.resolveRecipient, (recipient)), abi.encode(recipient)
+            ADDRESS_REGISTRY,
+            abi.encodeCall(ITempoAddressRegistry.resolveRecipient, (VIRTUAL_ADDRESS)),
+            abi.encode(master)
         );
+        vm.mockCall(
+            TIP403_REGISTRY,
+            abi.encodeCall(ITempoReceivePolicy.validateReceivePolicy, (TIP20, sender, master)),
+            abi.encode(false, uint8(1))
+        );
+        vm.expectRevert(abi.encodeWithSelector(ReceivePolicyBlocked.selector, VIRTUAL_ADDRESS));
+        harness.checkRecipient(sender, VIRTUAL_ADDRESS, TIP20);
+    }
+
+    function test_RecipientCheck_VirtualAddress_Unregistered_Reverts() public {
+        bytes memory unregistered = abi.encodeWithSignature("VirtualAddressUnregistered()");
+        vm.mockCallRevert(
+            ADDRESS_REGISTRY, abi.encodeCall(ITempoAddressRegistry.resolveRecipient, (VIRTUAL_ADDRESS)), unregistered
+        );
+        vm.expectRevert(unregistered);
+        harness.checkRecipient(makeAddr("pool"), VIRTUAL_ADDRESS, TIP20);
+    }
+
+    // Forge does not run Tempo's precompiles. This answer is the one the precompile gives for an
+    // address that has set no receive policy.
+    function _mockNoReceivePolicy() private {
         vm.mockCall(
             TIP403_REGISTRY,
             abi.encodeWithSelector(ITempoReceivePolicy.validateReceivePolicy.selector),

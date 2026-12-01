@@ -71,7 +71,10 @@ abstract contract BlockTempoSystemContracts is SettlerAbstract {
         }
         // Only a virtual address stands for another account. The registry returns any other
         // address unchanged, and calling it costs a cold account access.
-        address resolved = ITempoAddressRegistry(_TEMPO_ADDRESS_REGISTRY).resolveRecipient(recipient);
+        address resolved = recipient;
+        if (uint80(uint160(recipient) >> 48) == _TEMPO_VIRTUAL_ADDRESS_MARKER) {
+            resolved = ITempoAddressRegistry(_TEMPO_ADDRESS_REGISTRY).resolveRecipient(recipient);
+        }
         (bool authorized,) =
             ITempoReceivePolicy(_TEMPO_TIP403_REGISTRY).validateReceivePolicy(buyToken, sender, resolved);
         if (!authorized) revert ReceivePolicyBlocked(recipient);
