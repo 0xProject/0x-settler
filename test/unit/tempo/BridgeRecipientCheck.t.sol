@@ -18,7 +18,7 @@ import {IDlnSource, DLN_SOURCE} from "src/core/DeBridge.sol";
 import {IOFT} from "src/core/LayerZeroOFT.sol";
 import {MAYAN_FORWARDER} from "src/core/Mayan.sol";
 import {INucleusTeller} from "src/core/NucleusTeller.sol";
-import {ReceivePolicyBlocked, ConfusedDeputy} from "src/core/SettlerErrors.sol";
+import {ReceivePolicyBlocked, ConfusedDeputy, ZoneDepositAddress} from "src/core/SettlerErrors.sol";
 
 contract BridgeRecipientCheckHarness is MainnetBridgeSettler {
     address private immutable expectedRecipient;
@@ -231,6 +231,22 @@ contract BridgeRecipientCheckUnitTest is BridgeSettlerTestBase {
         assertTrue(tempo.execute(actions, bytes32(0)));
         assertEq(token.balanceOf(recipient), 1 ether);
         assertEq(token.balanceOf(address(tempo)), 0);
+    }
+
+    function test_RecipientCheck_TempoRelay_ZoneDepositAddress_Reverts() public {
+        TempoBridgeSettler tempo = new TempoBridgeSettler(bytes20(0));
+        address tip20 = 0x20C0000000000000000000000000000000000001;
+        // Zone 7, key version 1: the worked example in TIP-1094.
+        address zoneDepositAddress = 0x00000007fcFCFCfcfcFcfCFcfC015A951Fcc7419;
+        deployCodeTo("MockERC20", abi.encode("TIP20", "TIP20", 6), tip20);
+        MockERC20(tip20).mint(address(tempo), 1 ether);
+        bytes[] memory actions = ActionDataBuilder.build(
+            abi.encodeCall(IBridgeSettlerActions.BRIDGE_ERC20_TO_RELAY, (tip20, zoneDepositAddress, bytes32(0)))
+        );
+        vm.expectRevert(abi.encodeWithSelector(ZoneDepositAddress.selector, zoneDepositAddress));
+        tempo.execute(actions, bytes32(0));
+        assertEq(IERC20(tip20).balanceOf(address(tempo)), 1 ether);
+        assertEq(IERC20(tip20).balanceOf(zoneDepositAddress), 0);
     }
 
     function test_RecipientCheck_TempoTransferFrom_SelfTIP20_Transfers() public {

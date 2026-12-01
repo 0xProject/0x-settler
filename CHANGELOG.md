@@ -14,6 +14,8 @@
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645
+* On Tempo, revert if a TIP-20 transfer names a zone deposit address (bytes 4
+  through 12 are `0xfc`) as recipient (except in `BASIC`)
 
 ## 2026-11-24
 
