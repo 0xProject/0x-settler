@@ -15,6 +15,10 @@ interface IStargateV2 is IOFT {
 abstract contract StargateV2 is SettlerAbstract {
     using SafeTransferLib for IERC20;
 
+    function _payStargateV2Fee(address, uint256 nativeFee) internal virtual returns (uint256) {
+        return nativeFee;
+    }
+
     /// @dev Bridge through StargateV2
     /// @param token The token to bridge
     /// @param pool The StargateV2 pool to bridge through
@@ -47,6 +51,8 @@ abstract contract StargateV2 is SettlerAbstract {
             updatedInputAmount = token.fastBalanceOf(address(this));
             token.safeApproveIfBelow(pool, updatedInputAmount);
         }
+
+        nativeFee = _payStargateV2Fee(pool, nativeFee);
 
         assembly ("memory-safe") {
             // Get the pointer to `sendParam` argument
