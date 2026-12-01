@@ -57,24 +57,24 @@ abstract contract BlockTempoSystemContracts is SettlerAbstract {
         virtual
         override(SettlerAbstract)
     {
-        // The early return makes the compiler emit this check once and call it. When the rest is
-        // nested in a conditional instead, the compiler copies it into every call site.
+        // The early return makes the compiler emit this check once instead of inlining.
         if ((uint160(address(buyToken)) >> 64 != 0x20c000000000000000000000).or(recipient == address(this))) {
             return;
         }
+
         // A TIP-20 transfer to a zone deposit address is a deposit into that zone. If the zone
-        // rejects the deposit, Tempo refunds the account that funded the transfer. For a payout
-        // that account is this contract, a pool, or a maker, so the refund would not reach the
-        // taker. A transfer that the payer funds would refund the payer, but no route needs one.
+        // rejects the deposit, Tempo refunds the account that funded the transfer.
         if (uint72(uint160(recipient) >> 56) == _TEMPO_ZONE_DEPOSIT_ADDRESS_MARKER) {
             revert ZoneDepositAddress(recipient);
         }
-        // Only a virtual address stands for another account. The registry returns any other
-        // address unchanged, and calling it costs a cold account access.
+
+        // Resolve virtual addresses before checking the policy.
         address resolved = recipient;
         if (uint80(uint160(recipient) >> 48) == _TEMPO_VIRTUAL_ADDRESS_MARKER) {
             resolved = ITempoAddressRegistry(_TEMPO_ADDRESS_REGISTRY).resolveRecipient(recipient);
         }
+
+        // Check the receive policy.
         (bool authorized,) =
             ITempoReceivePolicy(_TEMPO_TIP403_REGISTRY).validateReceivePolicy(buyToken, sender, resolved);
         if (!authorized) revert ReceivePolicyBlocked(recipient);
