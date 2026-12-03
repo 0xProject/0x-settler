@@ -83,7 +83,7 @@ contract DeBridgeTest is BridgeSettlerIntegrationTest {
 
         uint256 usdcBalanceBefore = USDC.balanceOf(address(DLN_SOURCE));
         uint256 ethBalanceBefore = address(DLN_SOURCE).balance;
-        vm.expectCall(address(DLN_SOURCE), globalFee, deBridgecall(address(USDC), amount));
+        vm.expectCall(address(DLN_SOURCE), globalFee, deBridgecall(address(USDC), amount - 1));
         ALLOWANCE_HOLDER.exec{value: globalFee}(
             address(bridgeSettler),
             address(USDC),
@@ -94,7 +94,8 @@ contract DeBridgeTest is BridgeSettlerIntegrationTest {
         uint256 usdcBalanceAfter = USDC.balanceOf(address(DLN_SOURCE));
         uint256 ethBalanceAfter = address(DLN_SOURCE).balance;
 
-        assertEq(usdcBalanceAfter - usdcBalanceBefore, amount, "Assets were not received");
+        assertEq(USDC.balanceOf(address(bridgeSettler)), 1);
+        assertEq(usdcBalanceAfter - usdcBalanceBefore, amount - 1, "Assets were not received");
         assertEq(ethBalanceAfter - ethBalanceBefore, globalFee, "Fee was not received");
     }
 }

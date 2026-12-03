@@ -102,7 +102,7 @@ abstract contract LayerZeroOFT is SettlerAbstract {
             nativeFee += updatedInputAmount;
         } else {
             _checkRecipient(address(this), oft, token);
-            updatedInputAmount = token.fastBalanceOf(address(this));
+            updatedInputAmount = token.fastSpendableBalance();
             token.safeApproveIfBelow(oft, updatedInputAmount);
         }
 

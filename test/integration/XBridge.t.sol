@@ -79,7 +79,7 @@ abstract contract XBridgeTestBase is BridgeSettlerIntegrationTest {
         view
         returns (bytes memory)
     {
-        // The amount is 0 because the action overrides it with BridgeSettler's balance.
+        // The amount is 0 because the action overrides it with BridgeSettler's spendable balance.
         return abi.encodeCall(
             IBridgeSettlerActions.BRIDGE_TO_XBRIDGE,
             (abi.encodeCall(IXBridge.send, (dstSel, recipient, address(token), 0, chainSpecificArgs)).popSelector())
@@ -96,7 +96,7 @@ abstract contract XBridgeTestBase is BridgeSettlerIntegrationTest {
         );
     }
 
-    /// @dev Checks, from the logs of one execution, that BridgeSettler bridged its whole balance,
+    /// @dev Checks, from the logs of one execution, that BridgeSettler bridged its spendable balance,
     /// that custody received exactly the shares in the one `MessageSent`, and that the message names
     /// the expected destination and receiver. Shares that leave for anyone but custody, such as a
     /// fee, must leave before the bridge. `Transfer` logs the requested amount, but balances move
@@ -128,13 +128,13 @@ abstract contract XBridgeTestBase is BridgeSettlerIntegrationTest {
         assertEq(messages, 1, "MessageSent not emitted exactly once");
         assertGt(receivedShares, 0, "BridgeSettler received nothing");
         uint256 balance = token.getUnderlyingAmountByShares(receivedShares - spentShares);
-        assertEq(messageShares, token.getSharesByUnderlyingAmount(balance), "did not bridge the whole balance");
+        assertEq(messageShares, token.getSharesByUnderlyingAmount(balance - 1), "bridged shares");
         assertEq(bridgedShares, messageShares, "custody received != message shares");
         assertEq(token.sharesOf(custody) - custodySharesBefore, messageShares, "custody shares");
         assertEq(
             token.balanceOf(address(bridgeSettler)),
             token.getUnderlyingAmountByShares(receivedShares - spentShares - bridgedShares),
-            "BridgeSettler kept more than rounding dust"
+            "BridgeSettler retained balance"
         );
     }
 
@@ -160,7 +160,7 @@ abstract contract XBridgeTestBase is BridgeSettlerIntegrationTest {
         vm.expectCall(
             XBRIDGE,
             value,
-            abi.encodeCall(IXBridge.send, (dstSel, recipient, address(token), received, chainSpecificArgs))
+            abi.encodeCall(IXBridge.send, (dstSel, recipient, address(token), received - 1, chainSpecificArgs))
         );
         vm.recordLogs();
         _exec(token, amount, value, actions);
@@ -297,7 +297,7 @@ contract XBridgeMainnetTest is XBridgeTestBase {
         uint256 shares = token.getSharesByUnderlyingAmount(amount);
         uint256 feeAmount = (token.getUnderlyingAmountByShares(shares) - 1) * feePpm / 1_000_000;
         uint256 feeShares = token.getSharesByUnderlyingAmount(feeAmount);
-        uint256 expected = token.getUnderlyingAmountByShares(shares - feeShares);
+        uint256 expected = token.getUnderlyingAmountByShares(shares - feeShares) - 1;
         uint256 custodySharesBefore = token.sharesOf(custody);
 
         bytes[] memory actions = ActionDataBuilder.build(
