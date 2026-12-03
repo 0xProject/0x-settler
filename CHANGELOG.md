@@ -14,17 +14,6 @@
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645
-* `RFQ` and `BEBOP` leave 1 wei of the sell token in Settler, like the other
-  actions that sell Settler's balance. `RFQ` is on all chains; `BEBOP` is on:
-  * Arbitrum
-  * Avalanche
-  * Base
-  * Bnb
-  * HyperEvm
-  * Mainnet
-  * Optimism
-  * Polygon
-  * RobinHood
 
 ## 2026-11-24
 
