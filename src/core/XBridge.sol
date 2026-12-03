@@ -34,7 +34,7 @@ abstract contract XBridge is SettlerAbstract {
     /// (https://docs.xstocks.fi/developers/bridge)
     address private constant XBRIDGE = 0x9eC0e4A4c411493773E01e2ABF4D42395788846b;
 
-    /// @notice Bridge this contract's whole balance of the xStock through xBridge, paying fees in
+    /// @notice Bridge this contract's spendable xStock balance through xBridge, paying fees in
     /// native token
     /// @param sendData Encoded call to `IXBridge.send` without selector
     function bridgeToXBridge(bytes memory sendData) internal {
@@ -51,7 +51,7 @@ abstract contract XBridge is SettlerAbstract {
             token := mload(add(0x60, sendData))
         }
 
-        uint256 amount = token.fastBalanceOf(address(this));
+        uint256 amount = token.fastSpendableBalance();
         token.safeApproveIfBelow(XBRIDGE, amount);
 
         assembly ("memory-safe") {

@@ -2,6 +2,10 @@
 
 ### Breaking changes
 
+* BridgeSettler actions that derive an ERC-20 amount from its balance reserve
+  one unit before bridging on Abstract, Arbitrum, Arc, Avalanche, Base, Bnb,
+  Elysium, HyperEvm, Ink, Linea, Mainnet, Monad, Optimism, Plasma, Polygon,
+  RobinHood, Sepolia, Tempo, Unichain, and WorldChain.
 * Remove `DODOV1` action from all chains:
   * Arbitrum
   * Bnb

@@ -229,8 +229,8 @@ contract BridgeRecipientCheckUnitTest is BridgeSettlerTestBase {
             abi.encodeCall(IBridgeSettlerActions.BRIDGE_ERC20_TO_RELAY, (address(token), recipient, bytes32(0)))
         );
         assertTrue(tempo.execute(actions, bytes32(0)));
-        assertEq(token.balanceOf(recipient), 1 ether);
-        assertEq(token.balanceOf(address(tempo)), 0);
+        assertEq(token.balanceOf(recipient), 1 ether - 1);
+        assertEq(token.balanceOf(address(tempo)), 1);
     }
 
     function test_RecipientCheck_TempoTransferFrom_SelfTIP20_Transfers() public {

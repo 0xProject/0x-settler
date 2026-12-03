@@ -61,7 +61,7 @@ abstract contract Mayan is SettlerAbstract {
         }
         IMayanForwarder forwarder = MAYAN_FORWARDER;
         _checkRecipient(address(this), address(forwarder), token);
-        uint256 amount = token.fastBalanceOf(address(this));
+        uint256 amount = token.fastSpendableBalance();
         token.safeApproveIfBelow(address(forwarder), amount);
 
         assembly ("memory-safe") {

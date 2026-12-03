@@ -92,7 +92,7 @@ contract AcrossTest is BridgeSettlerIntegrationTest {
         );
 
         uint256 balanceBefore = WETH.balanceOf(spokePool);
-        vm.expectCall(spokePool, acrossCall(2000, 2000));
+        vm.expectCall(spokePool, acrossCall(amount - 1, amount - 1));
         ALLOWANCE_HOLDER.exec(
             address(bridgeSettler),
             address(WETH),
@@ -102,6 +102,7 @@ contract AcrossTest is BridgeSettlerIntegrationTest {
         );
         uint256 balanceAfter = WETH.balanceOf(spokePool);
 
-        assertEq(balanceAfter - balanceBefore, amount, "Assets were not received");
+        assertEq(WETH.balanceOf(address(bridgeSettler)), 1);
+        assertEq(balanceAfter - balanceBefore, amount - 1, "Assets were not received");
     }
 }

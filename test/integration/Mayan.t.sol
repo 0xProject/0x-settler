@@ -84,7 +84,7 @@ contract MayanTest is BridgeSettlerIntegrationTest {
 
         vm.expectCall(
             address(mayanProtocol),
-            abi.encodeCall(MayanProtocolDummy.mayanERC20Receiver, (address(token), amount, someExtraBytes))
+            abi.encodeCall(MayanProtocolDummy.mayanERC20Receiver, (address(token), amount - 1, someExtraBytes))
         );
         ALLOWANCE_HOLDER.exec(
             address(bridgeSettler),
@@ -93,6 +93,7 @@ contract MayanTest is BridgeSettlerIntegrationTest {
             payable(address(bridgeSettler)),
             abi.encodeCall(bridgeSettler.execute, (bridgeActions, bytes32(0)))
         );
-        assertEq(token.balanceOf(mayanProtocol), amount, "Assets were not received");
+        assertEq(token.balanceOf(address(bridgeSettler)), 1);
+        assertEq(token.balanceOf(mayanProtocol), amount - 1, "Assets were not received");
     }
 }

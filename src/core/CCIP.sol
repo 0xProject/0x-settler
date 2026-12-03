@@ -121,7 +121,7 @@ abstract contract CCIP is SettlerAbstract {
             _checkRecipient(address(this), IOnRamp(onRamp).getPoolBySourceToken(destinationChainSelector, token), token);
         }
 
-        uint256 amount = token.fastBalanceOf(address(this));
+        uint256 amount = token.fastSpendableBalance();
         token.safeApproveIfBelow(router, amount);
 
         assembly ("memory-safe") {

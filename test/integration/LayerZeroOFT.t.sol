@@ -31,8 +31,8 @@ contract LayerZeroOFTEthereumTest is BridgeSettlerIntegrationTest {
         IOFT.SendParam memory sendParam = IOFT.SendParam({
             dstEid: uint32(30110), // ARBITRUM
             to: bytes32(uint256(uint160(makeAddr("recipient")))),
-            amountLD: amount,
-            minAmountLD: amount,
+            amountLD: amount - 1,
+            minAmountLD: amount - 1,
             extraOptions: bytes(""),
             composeMsg: bytes(""),
             oftCmd: bytes("")
@@ -52,7 +52,7 @@ contract LayerZeroOFTEthereumTest is BridgeSettlerIntegrationTest {
                 (address(USDT), oft, abi.encodeCall(IOFT.send, (sendParam, messagingFee, address(this))).popSelector())
             )
         );
-        sendParam.amountLD = amount;
+        sendParam.amountLD = amount - 1;
 
         deal(address(this), fee);
         uint256 balanceBefore = USDT.balanceOf(oft);
@@ -66,7 +66,8 @@ contract LayerZeroOFTEthereumTest is BridgeSettlerIntegrationTest {
         );
         uint256 balanceAfter = USDT.balanceOf(oft);
 
-        assertEq(balanceAfter - balanceBefore, amount, "Assets were not received");
+        assertEq(USDT.balanceOf(address(bridgeSettler)), 1);
+        assertEq(balanceAfter - balanceBefore, amount - 1, "Assets were not received");
     }
 }
 
