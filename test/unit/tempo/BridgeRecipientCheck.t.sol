@@ -17,6 +17,7 @@ import {IRouterClient, IOnRamp} from "src/core/CCIP.sol";
 import {IDlnSource, DLN_SOURCE} from "src/core/DeBridge.sol";
 import {IOFT} from "src/core/LayerZeroOFT.sol";
 import {MAYAN_FORWARDER} from "src/core/Mayan.sol";
+import {IEcoPortal} from "src/core/Eco.sol";
 import {INucleusTeller} from "src/core/NucleusTeller.sol";
 import {ReceivePolicyBlocked, ConfusedDeputy} from "src/core/SettlerErrors.sol";
 
@@ -161,6 +162,15 @@ contract BridgeRecipientCheckUnitTest is BridgeSettlerTestBase {
             abi.encodeCall(IBridgeSettlerActions.DEPOSIT_AND_BRIDGE_TO_NUCLEUS_TELLER, (data)),
             0x5cB5C4d5e8B184A364534bc688DA0553Ccf8F484
         );
+    }
+
+    function test_RecipientCheck_Eco_Creator_Reverts() public {
+        IEcoPortal.Reward memory reward;
+        reward.creator = recipient;
+        reward.tokens = new IEcoPortal.TokenAmount[](1);
+        reward.tokens[0] = IEcoPortal.TokenAmount({token: address(token), amount: 1 ether});
+        bytes memory data = abi.encodeCall(IEcoPortal.publishAndFund, (0, "", reward, false)).popSelector();
+        _expectBlocked(abi.encodeCall(IBridgeSettlerActions.BRIDGE_TO_ECO, (data)), recipient);
     }
 
     function test_RecipientCheck_CCIP_TokenPool_Reverts() public {

@@ -166,3 +166,11 @@ error InvalidFeeToken();
 
 /// @notice Thrown when a CCIP message does not have exactly 1 tokenAmounts element
 error InvalidTokenAmountsLength();
+
+/// @notice Thrown when an Eco intent's reward is not exactly one ERC20 token with no native amount,
+/// or when it allows partial funding
+error EcoInvalidIntent();
+
+/// @notice Thrown when funding an Eco intent pulls none of its reward from BridgeSettler, as when
+/// the intent is already funded or its vault already holds the reward
+error EcoIntentAlreadyFunded();
