@@ -15,10 +15,11 @@
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645
 * Deploy Settler to XLayer chain
-* Add UniswapV3, QuickSwapV3 (Algebra-like), DackieSwapV3, PotatoSwap V3
-  (fork ID 51), OkieSwap V3 (fork ID 52), RevoSwap V3 (fork ID 53), and
-  StationDEX V3 (fork ID 54) UniV3 forks to XLayer chain
-* Add UniswapV4 actions to XLayer chain
+  * Add UniswapV3, QuickSwapV3 (Algebra-like), DackieSwapV3,
+    PotatoSwap V3 (fork ID 51), OkieSwap V3 (fork ID 52), RevoSwap V3
+    (fork ID 53), and StationDEX V3 (fork ID 54) UniV3 forks to XLayer
+    chain
+  * Add UniswapV4 actions to XLayer chain
 
 ## 2026-11-24
 
