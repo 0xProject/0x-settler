@@ -17,6 +17,7 @@ library SafeConfig {
                 || block.chainid == 130 // unichain
                 || block.chainid == 137 // polygon
                 || block.chainid == 143 // monad
+                || block.chainid == 196 // xlayer
                 || block.chainid == 480 // worldchain
                 || block.chainid == 999 // hyperevm
                 || block.chainid == 2741 // abstract
@@ -46,6 +47,7 @@ library SafeConfig {
                 || block.chainid == 130 // unichain
                 || block.chainid == 137 // polygon
                 || block.chainid == 143 // monad
+                || block.chainid == 196 // xlayer
                 || block.chainid == 480 // worldchain
                 || block.chainid == 999 // hyperevm
                 || block.chainid == 2741 // abstract
@@ -79,6 +81,7 @@ library SafeConfig {
                 || block.chainid == 130 // unichain
                 || block.chainid == 137 // polygon
                 || block.chainid == 143 // monad
+                || block.chainid == 196 // xlayer
                 || block.chainid == 480 // worldchain
                 || block.chainid == 999 // hyperevm
                 || block.chainid == 4217 // tempo

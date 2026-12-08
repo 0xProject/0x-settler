@@ -14,6 +14,7 @@
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645
+* Deploy Settler to XLayer chain
 
 ## 2026-11-24
 
