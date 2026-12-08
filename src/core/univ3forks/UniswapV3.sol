@@ -17,6 +17,7 @@ address constant uniswapV3TempoFactory = 0x24a3d4757E330890A8b8978028c9e58E04611
 address constant uniswapV3RobinhoodFactory = 0x1f7d7550B1b028f7571E69A784071F0205FD2EfA;
 address constant uniswapV3ArcFactory = 0xf0db7b58379503491d857dB50AC9ece64c653918;
 address constant uniswapV3ElysiumFactory = 0x1707327F626496A7b5b3872e7E4d2879Df7d7a9f;
+address constant uniswapV3XLayerFactory = 0x4B2ab38DBF28D31D467aA8993f6c2585981D6804;
 
 bytes32 constant uniswapV3InitHash = 0xe34f199b19b2b4f47f68442619d555527d244f78a3297ea89325f843f87b8b54;
 // This isn't a "hash" inasmuch as it's a versioned discriminator
