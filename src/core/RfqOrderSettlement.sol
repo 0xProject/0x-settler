@@ -154,7 +154,7 @@ abstract contract RfqOrderSettlement is SettlerSwapAbstract {
 
         // Now we adjust the transfer amounts to compensate for encountered slippage. Rounding is
         // performed in the maker's favor.
-        uint256 takerAmount = takerToken.fastBalanceOf(address(this));
+        uint256 takerAmount = takerToken.fastSpendableBalance();
         takerAmount = (takerAmount > maxTakerAmount).ternary(maxTakerAmount, takerAmount);
         unchecked {
             transferDetails.requestedAmount = makerAmount = (makerAmount * takerAmount).unsafeDiv(maxTakerAmount);
