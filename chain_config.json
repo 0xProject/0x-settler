@@ -1015,9 +1015,9 @@
     "chainId": 196,
     "displayName": "XLayer",
     "hardfork": {
-      "shanghai": null,
-      "cancun": null,
-      "osaka": null,
+      "shanghai": true,
+      "cancun": true,
+      "osaka": false,
       "amsterdam": false,
       "eraVm": false
     },
