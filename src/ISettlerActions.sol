@@ -268,11 +268,22 @@ interface ISettlerActions {
 
     /// @dev Tries `candidates` in order and commits the first whose increase in Settler's `token`
     ///      balance meets its `targets` entry. A decrease reverts the candidate. Candidates run
-    ///      with `trialGasLimit` gas. Candidates cannot run `ATTEST`, `NATIVE_CHECK`, or
-    ///      `CHECK_SLIPPAGE`. `trialGasLimit` must be nonzero and fit in 64 bits.
+    ///      with `trialGasLimit` gas, or all available gas without a funding check when 0 (only
+    ///      safe when skipping earlier candidates is acceptable). Candidates cannot run `ATTEST`,
+    ///      `NATIVE_CHECK`, or `CHECK_SLIPPAGE`. `trialGasLimit` must fit in 64 bits.
     // Pre-req: Funded
     function SELECT(uint256 trialGasLimit, address token, uint256[] calldata targets, bytes[][] calldata candidates)
         external;
+
+    function JIT_SETTLER(
+        address jitSettler,
+        address sellToken,
+        address buyToken,
+        uint256 amountIn,
+        uint256 minOut,
+        uint256 fallbackGas,
+        address[] calldata trustedPosters
+    ) external;
 
     function EKUBO(
         address recipient,
