@@ -2,6 +2,18 @@
 
 ### Breaking changes
 
+* The following BridgeSettler actions reserve one base unit when deriving an
+  amount from the contract's ERC-20 balance:
+  * `BRIDGE_ERC20_TO_ACROSS`
+  * `BRIDGE_ERC20_TO_MAYAN`
+  * `BRIDGE_ERC20_TO_RELAY`
+  * `BRIDGE_TO_CCIP`
+  * `BRIDGE_TO_DEBRIDGE`
+  * `BRIDGE_TO_LAYER_ZERO_OFT`
+  * `BRIDGE_TO_NUCLEUS_TELLER`
+  * `BRIDGE_TO_STARGATE_V2`
+  * `BRIDGE_TO_XBRIDGE`
+  * `DEPOSIT_AND_BRIDGE_TO_NUCLEUS_TELLER`
 * Remove `DODOV1` action from all chains:
   * Arbitrum
   * Bnb

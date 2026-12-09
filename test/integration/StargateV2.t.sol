@@ -85,7 +85,7 @@ contract StargateV2Test is BridgeSettlerIntegrationTest {
         token.approve(address(ALLOWANCE_HOLDER), amount);
 
         (IOFT.SendParam memory sendParam, IOFT.MessagingFee memory messagingFee, uint256 fee) =
-            _prepareSendToken(amount);
+            _prepareSendToken(amount - 1);
 
         sendParam.amountLD = 0; // send 0 to let settler inject the value
         bytes[] memory bridgeActions = ActionDataBuilder.build(
@@ -95,7 +95,7 @@ contract StargateV2Test is BridgeSettlerIntegrationTest {
                 (address(token), pool, abi.encode(sendParam, messagingFee, address(this)))
             )
         );
-        sendParam.amountLD = amount;
+        sendParam.amountLD = amount - 1;
 
         deal(address(this), fee);
         uint256 balanceBefore = token.balanceOf(pool);
@@ -109,6 +109,7 @@ contract StargateV2Test is BridgeSettlerIntegrationTest {
         );
         uint256 balanceAfter = token.balanceOf(pool);
 
-        assertEq(balanceAfter - balanceBefore, amount, "Assets were not received");
+        assertEq(token.balanceOf(address(bridgeSettler)), 1);
+        assertEq(balanceAfter - balanceBefore, amount - 1, "Assets were not received");
     }
 }

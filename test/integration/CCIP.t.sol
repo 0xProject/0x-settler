@@ -71,7 +71,7 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
         uint256 amount = 1000e6; // 1000 USDC (6 decimals)
 
         // Prepare the CCIP message
-        IRouterClient.EVM2AnyMessage memory message = _prepareMessage(address(USDC), amount);
+        IRouterClient.EVM2AnyMessage memory message = _prepareMessage(address(USDC), amount - 1);
 
         // Get the fee for the transfer
         uint256 fee = IRouterClient(CCIP_ROUTER).getFee(ARBITRUM_SELECTOR, message);
@@ -82,7 +82,7 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
         uint256 usdcSupplyBefore = USDC.totalSupply();
         uint256 usdcBalanceBefore = USDC.balanceOf(address(this));
 
-        // Set amount to 0 in message - the action will inject the actual balance
+        // Set amount to 0 in message - the action will inject the spendable balance
         message.tokenAmounts[0].amount = 0;
         // Build bridge actions
         bytes[] memory bridgeActions = ActionDataBuilder.build(
@@ -93,7 +93,7 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
             )
         );
         // Restore amount for expectCall
-        message.tokenAmounts[0].amount = amount;
+        message.tokenAmounts[0].amount = amount - 1;
 
         // Execute and verify
         vm.expectCall(CCIP_ROUTER, fee, abi.encodeCall(IRouterClient.ccipSend, (ARBITRUM_SELECTOR, message)));
@@ -110,14 +110,17 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
         // Verify the onRamp received the fee in WETH
         assertEq(WETH.balanceOf(onRamp), onRampWethBefore + fee, "onRamp should have received the fee in WETH");
         // Verify USDC was burned (supply decreased)
-        assertEq(USDC.totalSupply(), usdcSupplyBefore - amount, "USDC supply should have decreased by bridged amount");
+        assertEq(USDC.balanceOf(address(bridgeSettler)), 1);
+        assertEq(
+            USDC.totalSupply(), usdcSupplyBefore - (amount - 1), "USDC supply should have decreased by bridged amount"
+        );
     }
 
     function testBridgeUsdcToBase() public {
         uint256 amount = 500e6; // 500 USDC (6 decimals)
 
         // Prepare the CCIP message
-        IRouterClient.EVM2AnyMessage memory message = _prepareMessage(address(USDC), amount);
+        IRouterClient.EVM2AnyMessage memory message = _prepareMessage(address(USDC), amount - 1);
 
         // Get the fee for the transfer
         uint256 fee = IRouterClient(CCIP_ROUTER).getFee(BASE_SELECTOR, message);
@@ -128,7 +131,7 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
         uint256 usdcSupplyBefore = USDC.totalSupply();
         uint256 usdcBalanceBefore = USDC.balanceOf(address(this));
 
-        // Set amount to 0 in message - the action will inject the actual balance
+        // Set amount to 0 in message - the action will inject the spendable balance
         message.tokenAmounts[0].amount = 0;
         // Build bridge actions
         bytes[] memory bridgeActions = ActionDataBuilder.build(
@@ -139,7 +142,7 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
             )
         );
         // Restore amount for expectCall
-        message.tokenAmounts[0].amount = amount;
+        message.tokenAmounts[0].amount = amount - 1;
 
         // Execute
         vm.expectCall(CCIP_ROUTER, fee, abi.encodeCall(IRouterClient.ccipSend, (BASE_SELECTOR, message)));
@@ -155,7 +158,10 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
         // Verify the onRamp received the fee in WETH
         assertEq(WETH.balanceOf(onRamp), onRampWethBefore + fee, "onRamp should have received the fee in WETH");
         // Verify USDC was burned (supply decreased)
-        assertEq(USDC.totalSupply(), usdcSupplyBefore - amount, "USDC supply should have decreased by bridged amount");
+        assertEq(USDC.balanceOf(address(bridgeSettler)), 1);
+        assertEq(
+            USDC.totalSupply(), usdcSupplyBefore - (amount - 1), "USDC supply should have decreased by bridged amount"
+        );
     }
 
     function testBridgeWithData() public {
@@ -164,7 +170,7 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
 
         // Prepare the CCIP message with data payload
         IRouterClient.EVMTokenAmount[] memory tokenAmounts = new IRouterClient.EVMTokenAmount[](1);
-        tokenAmounts[0] = IRouterClient.EVMTokenAmount({token: address(USDC), amount: amount});
+        tokenAmounts[0] = IRouterClient.EVMTokenAmount({token: address(USDC), amount: amount - 1});
 
         IRouterClient.EVM2AnyMessage memory message = IRouterClient.EVM2AnyMessage({
             receiver: abi.encode(recipient),
@@ -183,7 +189,7 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
         uint256 usdcSupplyBefore = USDC.totalSupply();
         uint256 usdcBalanceBefore = USDC.balanceOf(address(this));
 
-        // Set amount to 0 in message - the action will inject the actual balance
+        // Set amount to 0 in message - the action will inject the spendable balance
         message.tokenAmounts[0].amount = 0;
         // Build bridge actions
         bytes[] memory bridgeActions = ActionDataBuilder.build(
@@ -194,7 +200,7 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
             )
         );
         // Restore amount for expectCall
-        message.tokenAmounts[0].amount = amount;
+        message.tokenAmounts[0].amount = amount - 1;
 
         // Execute
         vm.expectCall(CCIP_ROUTER, fee, abi.encodeCall(IRouterClient.ccipSend, (ARBITRUM_SELECTOR, message)));
@@ -209,7 +215,10 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
 
         assertEq(USDC.balanceOf(address(this)), usdcBalanceBefore - amount, "USDC balance should have decreased");
         assertEq(WETH.balanceOf(onRamp), onRampWethBefore + fee, "onRamp should have received the fee in WETH");
-        assertEq(USDC.totalSupply(), usdcSupplyBefore - amount, "USDC supply should have decreased by bridged amount");
+        assertEq(USDC.balanceOf(address(bridgeSettler)), 1);
+        assertEq(
+            USDC.totalSupply(), usdcSupplyBefore - (amount - 1), "USDC supply should have decreased by bridged amount"
+        );
 
         // Verify CCIPSendRequested was emitted from onRamp and contains our crossChainData
         // event CCIPSendRequested(IOnRamp.EVM2EVMMessage message)

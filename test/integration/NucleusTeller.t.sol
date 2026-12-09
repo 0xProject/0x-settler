@@ -79,9 +79,9 @@ contract NucleusTellerMainnetTest is BridgeSettlerIntegrationTest {
         WPAXG.safeApprove(address(ALLOWANCE_HOLDER), shareAmount);
 
         INucleusTeller.BridgeData memory data = _bridgeData();
-        uint256 fee = INucleusTeller(TELLER).previewFee(shareAmount, data);
+        uint256 fee = INucleusTeller(TELLER).previewFee(shareAmount - 1, data);
 
-        // The action overrides shareAmount with the BridgeSettler's balance; encode a 0 placeholder
+        // The action overrides shareAmount with the BridgeSettler's spendable balance; encode a 0 placeholder
         bytes memory bridgeCallData = abi.encodeCall(INucleusTeller.bridge, (0, data)).popSelector();
 
         bytes[] memory actions = ActionDataBuilder.build(
@@ -92,7 +92,7 @@ contract NucleusTellerMainnetTest is BridgeSettlerIntegrationTest {
         deal(address(this), fee);
         uint256 supplyBefore = WPAXG.totalSupply();
 
-        vm.expectCall(TELLER, fee, abi.encodeCall(INucleusTeller.bridge, (shareAmount, data)));
+        vm.expectCall(TELLER, fee, abi.encodeCall(INucleusTeller.bridge, (shareAmount - 1, data)));
         vm.recordLogs();
         ALLOWANCE_HOLDER.exec{value: fee}(
             address(bridgeSettler),
@@ -102,9 +102,9 @@ contract NucleusTellerMainnetTest is BridgeSettlerIntegrationTest {
             abi.encodeCall(bridgeSettler.execute, (actions, bytes32(0)))
         );
 
-        _assertMessageSent(shareAmount, recipient);
-        assertEq(WPAXG.balanceOf(address(bridgeSettler)), 0, "BridgeSettler should hold no WPAXG after bridge");
-        assertEq(WPAXG.totalSupply(), supplyBefore - shareAmount, "Shares should have been burned");
+        _assertMessageSent(shareAmount - 1, recipient);
+        assertEq(WPAXG.balanceOf(address(bridgeSettler)), 1);
+        assertEq(WPAXG.totalSupply(), supplyBefore - (shareAmount - 1), "Shares should have been burned");
         assertEq(address(bridgeSettler).balance, 0, "BridgeSettler should have forwarded the full fee");
     }
 
@@ -115,7 +115,7 @@ contract NucleusTellerMainnetTest is BridgeSettlerIntegrationTest {
         WPAXG.safeApprove(address(ALLOWANCE_HOLDER), shareAmount);
 
         INucleusTeller.BridgeData memory data = _bridgeData();
-        uint256 fee = INucleusTeller(TELLER).previewFee(shareAmount, data);
+        uint256 fee = INucleusTeller(TELLER).previewFee(shareAmount - 1, data);
         uint256 excess = 0.1 ether;
 
         bytes memory bridgeCallData = abi.encodeCall(INucleusTeller.bridge, (0, data)).popSelector();
@@ -136,8 +136,9 @@ contract NucleusTellerMainnetTest is BridgeSettlerIntegrationTest {
             abi.encodeCall(bridgeSettler.execute, (actions, bytes32(0)))
         );
 
-        _assertMessageSent(shareAmount, recipient);
-        assertEq(WPAXG.totalSupply(), supplyBefore - shareAmount, "Bridge should have completed");
+        _assertMessageSent(shareAmount - 1, recipient);
+        assertEq(WPAXG.balanceOf(address(bridgeSettler)), 1);
+        assertEq(WPAXG.totalSupply(), supplyBefore - (shareAmount - 1), "Bridge should have completed");
         // LayerZero refunds excess to the Teller's `payable(msg.sender)` — i.e. BridgeSettler.
         assertEq(address(bridgeSettler).balance, excess, "Excess should be refunded back to BridgeSettler");
     }
@@ -149,8 +150,8 @@ contract NucleusTellerMainnetTest is BridgeSettlerIntegrationTest {
         PAXG.safeApprove(address(ALLOWANCE_HOLDER), depositAmount);
 
         INucleusTeller.BridgeData memory data = _bridgeData();
-        // PAXG → WPAXG is a 1:1 wrap, so the resulting share count equals the deposit amount.
-        uint256 expectedShares = depositAmount;
+        // PAXG → WPAXG is a 1:1 wrap, so the resulting share count equals the spendable deposit amount.
+        uint256 expectedShares = depositAmount - 1;
         uint256 fee = INucleusTeller(TELLER).previewFee(expectedShares, data);
 
         // `depositAmount` is rewritten by the action; `minimumMint` passes through as a strict
@@ -166,7 +167,9 @@ contract NucleusTellerMainnetTest is BridgeSettlerIntegrationTest {
         deal(address(this), fee);
 
         vm.expectCall(
-            TELLER, fee, abi.encodeCall(INucleusTeller.depositAndBridge, (PAXG, depositAmount, expectedShares, data))
+            TELLER,
+            fee,
+            abi.encodeCall(INucleusTeller.depositAndBridge, (PAXG, depositAmount - 1, expectedShares, data))
         );
         vm.recordLogs();
         ALLOWANCE_HOLDER.exec{value: fee}(
@@ -178,7 +181,7 @@ contract NucleusTellerMainnetTest is BridgeSettlerIntegrationTest {
         );
 
         _assertMessageSent(expectedShares, recipient);
-        assertEq(PAXG.balanceOf(address(bridgeSettler)), 0, "BridgeSettler should hold no PAXG after");
+        assertEq(PAXG.balanceOf(address(bridgeSettler)), 1);
         assertEq(WPAXG.balanceOf(address(bridgeSettler)), 0, "BridgeSettler should hold no WPAXG after bridge");
         assertEq(address(bridgeSettler).balance, 0, "BridgeSettler should have forwarded the full fee");
     }
