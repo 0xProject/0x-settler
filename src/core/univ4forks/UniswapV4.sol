@@ -19,5 +19,6 @@ IPoolManager constant uniswapV4TempoPoolManager = IPoolManager(0x33620f62C5b9B20
 IPoolManager constant uniswapV4RobinhoodPoolManager = IPoolManager(0x8366a39CC670B4001A1121B8F6A443A643e40951);
 IPoolManager constant uniswapV4ArcPoolManager = IPoolManager(0x8366a39CC670B4001A1121B8F6A443A643e40951);
 IPoolManager constant uniswapV4ElysiumPoolManager = IPoolManager(0xE2e105d3F7209A9DA11f83cCf3E7398a753823F1);
+IPoolManager constant uniswapV4XLayerPoolManager = IPoolManager(0x360E68faCcca8cA495c1B759Fd9EEe466db9FB32);
 
 uint8 constant uniswapV4ForkId = 0;
