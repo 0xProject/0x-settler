@@ -11,6 +11,8 @@
 
 ### Non-breaking changes
 
+* Add `BRIDGE_TO_STARGATE_V2` action to BridgeSettler on Tempo with LZD messaging fees
+
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645
