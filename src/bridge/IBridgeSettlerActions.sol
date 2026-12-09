@@ -57,4 +57,7 @@ interface IBridgeSettlerActions {
 
     /// @dev Bridge xStocks through Backed's xBridge, paying fees in native token
     function BRIDGE_TO_XBRIDGE(bytes calldata sendData) external;
+
+    /// @dev Bridge ERC20 through Eco, sending what is left of it to the intent's creator
+    function BRIDGE_TO_ECO(bytes calldata publishAndFundData) external;
 }
