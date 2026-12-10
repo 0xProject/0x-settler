@@ -90,30 +90,7 @@ declare cast_version
 cast_version="$(cast --version)"
 declare -r cast_version
 
-declare foundry_flavor
-if [[ $foundry_version == *foundry-zksync* ]] ; then
-    foundry_flavor=zkfoundry
-else
-    foundry_flavor=vanilla
-fi
-declare -r foundry_flavor
-
-declare cast_flavor
-if [[ $cast_version == *foundry-zksync* ]] ; then
-    cast_flavor=zkfoundry
-else
-    cast_flavor=vanilla
-fi
-declare -r cast_flavor
-
-if [[ $cast_flavor != "$foundry_flavor" ]] ; then
-    die '`forge` and `cast` are from different Foundry toolchains' \
-        'forge: '"$foundry_version" \
-        'cast:  '"$cast_version"
-fi
-
-declare -r vanilla_foundry_version=b0a9dd9ceda36f63e2326ce530c10e6916f4b8a2
-declare -r zk_foundry_version=foundry-zksync-v0.1.9
+declare -r required_foundry_version=b0a9dd9ceda36f63e2326ce530c10e6916f4b8a2
 
 if ! hash curl &>/dev/null ; then
     die 'curl is not installed'
@@ -178,58 +155,15 @@ if [[ ${IGNORE_HARDFORK-no} != [Yy]es ]] ; then
     fi
 fi
 
-declare era_vm
-era_vm="$(get_config hardfork.eraVm)"
-declare -r era_vm
-
-if [[ $foundry_flavor = zkfoundry ]] && [[ $era_vm = [Ff]alse ]] ; then
-    die 'zkFoundry must not be used on non-EraVM chains' \
-        'Run this script with vanilla Foundry v1.5.1 first in PATH'
+if [[ $foundry_version != *"$required_foundry_version"* ]] ; then
+    die 'Wrong Foundry version installed' \
+        'Run `foundryup -i v1.5.1`' \
+        'This doesn'"'"'t work on old versions of `foundryup`' \
+        'You have to `curl -L https://foundry.paradigm.xyz | bash` to update `foundryup`'
 fi
-
-if [[ $foundry_flavor = vanilla ]] ; then
-    if [[ $foundry_version != *"$vanilla_foundry_version"* ]] ; then
-        die 'Wrong vanilla Foundry version installed' \
-            'Run `foundryup -i v1.5.1`' \
-            'This doesn'"'"'t work on old versions of `foundryup`' \
-            'You have to `curl -L https://foundry.paradigm.xyz | bash` to update `foundryup`'
-    fi
-    if [[ $cast_version != *"$vanilla_foundry_version"* ]] ; then
-        die 'Wrong vanilla cast version installed' \
-            'Run `foundryup -i v1.5.1`'
-    fi
-else
-    if [[ $foundry_version != *"$zk_foundry_version"* ]] ; then
-        die 'Wrong zkFoundry version installed' \
-            'Run `foundryup-zksync -i '"$zk_foundry_version"'`'
-    fi
-    if [[ $cast_version != *"$zk_foundry_version"* ]] ; then
-        die 'Wrong zkFoundry cast version installed' \
-            'Run `foundryup-zksync -i '"$zk_foundry_version"'`'
-    fi
-fi
-
-function require_vanilla_foundry {
-    if [[ $foundry_flavor != vanilla ]] ; then
-        die 'This operation requires vanilla Foundry, but `forge` is the zkFoundry fork' \
-            'Run `foundryup -i v1.5.1` and make sure it is first in PATH'
-    fi
-}
-
-function require_zk_foundry {
-    if [[ $era_vm = [Ff]alse ]] ; then
-        die 'This operation requested zkFoundry on a non-EraVM chain'
-    fi
-    if [[ $foundry_flavor != zkfoundry ]] ; then
-        die 'This operation requires the zkFoundry fork for EraVM bytecode' \
-            'Install it with `foundryup-zksync -i '"$zk_foundry_version"'` and make sure it is first in PATH'
-    fi
-}
-
-if [[ $era_vm != [Ff]alse ]] ; then
-    if (( $(get_config gasMultiplierPercent) < 500 )) ; then
-        die 'EraVm chains must set a gas multiplier of 5x or more'
-    fi
+if [[ $cast_version != *"$required_foundry_version"* ]] ; then
+    die 'Wrong cast version installed' \
+        'Run `foundryup -i v1.5.1`'
 fi
 
 declare -i chainid
@@ -271,9 +205,6 @@ function verify_contract {
     if (( $# > 0 )) ; then
         _verify_extra_flags+=(--compiler-version "$1")
         shift
-    fi
-    if [[ $foundry_flavor == zkfoundry ]] ; then
-        _verify_extra_flags+=(--zksync)
     fi
     # Elysium's explorer is finicky
     if (( chainid == 99901 )) ; then

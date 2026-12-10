@@ -121,9 +121,6 @@ cd "$project_root"
 
 . "$project_root"/sh/common.sh
 
-# Even on EraVM chains, the Foundry script runs under the vanilla EVM simulator
-require_vanilla_foundry
-
 if [[ ! -f "$project_root"/sh/initial_description_taker.md ]] ; then
     die 'sh/initial_description_taker.md is missing'
 fi
@@ -150,11 +147,9 @@ declare -r bridge_settler_skip_clean=Yes
 # The Guard MUST compile with these exact settings. The Foundry script reads this artifact with
 # `vm.getCode`, so this build must come after every `forge clean`, and the script build must skip
 # SafeGuard.sol so that the artifact survives.
-declare guard_bytecode=0x
-if [[ $era_vm = [Ff]alse ]] ; then
-    FOUNDRY_EVM_VERSION=london FOUNDRY_OPTIMIZER_RUNS=200 forge build src/deployer/SafeGuard.sol
-    guard_bytecode="$(jq -Mr .bytecode.object < "$project_root"/out/SafeGuard.sol/ZeroExSettlerDeployerSafeGuardOnePointFourPointOne.json)"
-fi
+declare guard_bytecode
+FOUNDRY_EVM_VERSION=london FOUNDRY_OPTIMIZER_RUNS=200 forge build src/deployer/SafeGuard.sol
+guard_bytecode="$(jq -Mr .bytecode.object < "$project_root"/out/SafeGuard.sol/ZeroExSettlerDeployerSafeGuardOnePointFourPointOne.json)"
 declare -r guard_bytecode
 
 declare module_deployer
@@ -210,17 +205,7 @@ declare safe_initcode
 safe_initcode="$(cast abi-decode "$safe_creation_sig" "$(cast call --rpc-url "$rpc_url" "$safe_factory" "$(cast calldata "$safe_creation_sig")")")"
 declare -r safe_initcode
 declare safe_inithash
-if [[ $era_vm = [Ff]alse ]] ; then
-    safe_inithash="$(cast keccak "$(cast concat-hex "$safe_initcode" "$(cast to-uint256 "$safe_singleton")")")"
-else
-    # https://web.archive.org/web/20251108135035/https://docs.zksync.io/zksync-protocol/era-vm/differences/evm-instructions#datasize-dataoffset-datacopy
-    # https://web.archive.org/web/20251108134721/https://matter-labs.github.io/zksync-era/core/latest/guides/advanced/12_alternative_vm_intro.html#bytecode-hashes
-    safe_inithash=0x"${safe_initcode:74:64}"
-
-    declare safe_constructorhash
-    safe_constructorhash="$(cast keccak "$(cast to-uint256 "$safe_singleton")")"
-    declare -r safe_constructorhash
-fi
+safe_inithash="$(cast keccak "$(cast concat-hex "$safe_initcode" "$(cast to-uint256 "$safe_singleton")")")"
 declare -r safe_inithash
 declare safe_fallback
 safe_fallback="$(get_config_strict 'safe["v1.3.0"].fallback')"
@@ -264,11 +249,7 @@ declare deployment_safe_salt
 deployment_safe_salt="$(cast keccak "$(cast concat-hex "$(cast keccak "$deployment_safe_initializer")" "$(cast hash-zero)")")"
 declare -r deployment_safe_salt
 declare deployment_safe
-if [[ $era_vm = [Ff]alse ]] ; then
-    deployment_safe="$(cast keccak "$(cast concat-hex 0xff "$safe_factory" "$deployment_safe_salt" "$safe_inithash")")"
-else
-    deployment_safe="$(cast keccak "$(cast concat-hex "$(cast keccak zksyncCreate2)" "$(cast to-uint256 "$safe_factory")" "$deployment_safe_salt" "$safe_inithash" "$safe_constructorhash")")"
-fi
+deployment_safe="$(cast keccak "$(cast concat-hex 0xff "$safe_factory" "$deployment_safe_salt" "$safe_inithash")")"
 deployment_safe="$(cast to-check-sum-address "0x${deployment_safe:26:40}")"
 declare -r deployment_safe
 
@@ -291,11 +272,7 @@ declare upgrade_safe_salt
 upgrade_safe_salt="$(cast keccak "$(cast concat-hex "$(cast keccak "$upgrade_safe_initializer")" "$(cast hash-zero)")")"
 declare -r upgrade_safe_salt
 declare upgrade_safe
-if [[ $era_vm = [Ff]alse ]] ; then
-    upgrade_safe="$(cast keccak "$(cast concat-hex 0xff "$safe_factory" "$upgrade_safe_salt" "$safe_inithash")")"
-else
-    upgrade_safe="$(cast keccak "$(cast concat-hex "$(cast keccak zksyncCreate2)" "$(cast to-uint256 "$safe_factory")" "$upgrade_safe_salt" "$safe_inithash" "$safe_constructorhash")")"
-fi
+upgrade_safe="$(cast keccak "$(cast concat-hex 0xff "$safe_factory" "$upgrade_safe_salt" "$safe_inithash")")"
 upgrade_safe="$(cast to-check-sum-address "0x${upgrade_safe:26:40}")"
 declare -r upgrade_safe
 
@@ -318,23 +295,17 @@ declare dao_safe_salt
 dao_safe_salt="$(cast keccak "$(cast concat-hex "$(cast keccak "$dao_safe_initializer")" "$(cast hash-zero)")")"
 declare -r dao_safe_salt
 declare dao_safe
-if [[ $era_vm = [Ff]alse ]] ; then
-    dao_safe="$(cast keccak "$(cast concat-hex 0xff "$safe_factory" "$dao_safe_salt" "$safe_inithash")")"
-else
-    dao_safe="$(cast keccak "$(cast concat-hex "$(cast keccak zksyncCreate2)" "$(cast to-uint256 "$safe_factory")" "$dao_safe_salt" "$safe_inithash" "$safe_constructorhash")")"
-fi
+dao_safe="$(cast keccak "$(cast concat-hex 0xff "$safe_factory" "$dao_safe_salt" "$safe_inithash")")"
 dao_safe="$(cast to-check-sum-address "0x${dao_safe:26:40}")"
 declare -r dao_safe
 
 # compute guard (timelock) address
-declare guard_address="$(cast address-zero)"
-if [[ $era_vm = [Ff]alse ]] ; then
-    declare guard_constructor_args
-    guard_constructor_args="$(cast abi-encode 'constructor(address)' "$upgrade_safe")"
-    declare -r guard_constructor_args
-    guard_address="$(cast keccak "$(cast concat-hex 0xff "$safe_toehold" "$(cast hash-zero)" "$(cast keccak "$(cast concat-hex "$guard_bytecode" "$guard_constructor_args")")")")"
-    guard_address="$(cast to-check-sum-address "0x${guard_address:26:40}")"
-fi
+declare guard_constructor_args
+guard_constructor_args="$(cast abi-encode 'constructor(address)' "$upgrade_safe")"
+declare -r guard_constructor_args
+declare guard_address
+guard_address="$(cast keccak "$(cast concat-hex 0xff "$safe_toehold" "$(cast hash-zero)" "$(cast keccak "$(cast concat-hex "$guard_bytecode" "$guard_constructor_args")")")")"
+guard_address="$(cast to-check-sum-address "0x${guard_address:26:40}")"
 declare -r guard_address
 
 . "$project_root"/sh/common_gas.sh
@@ -381,11 +352,11 @@ forge script                                             \
     --rpc-url "$rpc_url"                                 \
     -vvvvv                                               \
     "${maybe_broadcast[@]}"                              \
-    --sig 'run(bool,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,uint128,uint128,uint128,uint128,uint128,string,string,string,string,string,string,bytes,address[])' \
+    --sig 'run(address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,address,uint128,uint128,uint128,uint128,uint128,string,string,string,string,string,string,bytes,address[])' \
     "${extra_flags[@]}"                                  \
     $(get_config extraScriptFlags)                       \
     script/DeploySafes.s.sol:DeploySafes                 \
-    "$era_vm" "$module_deployer" "$proxy_deployer" "$ice_cold_coffee" "$deployer_proxy" "$deployment_safe" "$upgrade_safe" "$dao_safe" "$guard_address" "$safe_factory" "$safe_singleton" "$safe_fallback" "$safe_multicall" "$safe_singleton_v141" "$safe_fallback_v141" "$safe_multicall_v141" "$safe_migration" "$safe_toehold" \
+    "$module_deployer" "$proxy_deployer" "$ice_cold_coffee" "$deployer_proxy" "$deployment_safe" "$upgrade_safe" "$dao_safe" "$guard_address" "$safe_factory" "$safe_singleton" "$safe_fallback" "$safe_multicall" "$safe_singleton_v141" "$safe_fallback_v141" "$safe_multicall_v141" "$safe_migration" "$safe_toehold" \
     2 3 4 5 1001 "$taker_submitted_description" "$metatransaction_description" "$intents_description" "$bridge_description" "$dao_description" \
     "$chain_display_name" "$constructor_args" "$(IFS=, ; echo "[${solvers[*]}]")"
 unset -v ICECOLDCOFFEE_DEPLOYER_KEY
@@ -403,14 +374,12 @@ if [[ ${BROADCAST-no} = [Yy]es ]] ; then
 
     verify_contract "$(cast abi-encode 'constructor(uint256)' 1)" "$deployer_impl" src/deployer/Deployer.sol:Deployer 0.8.25
 
-    if [[ $era_vm = [Ff]alse ]] ; then
-        echo 'Verified Deployer implementation -- now verifying SafeGuard (timelock)' >&2
+    echo 'Verified Deployer implementation -- now verifying SafeGuard (timelock)' >&2
 
-        (
-            export FOUNDRY_EVM_VERSION=london FOUNDRY_OPTIMIZER_RUNS=200
-            verify_contract "$guard_constructor_args" "$guard_address" src/deployer/SafeGuard.sol:ZeroExSettlerDeployerSafeGuardOnePointFourPointOne 0.8.25
-        )
-    fi
+    (
+        export FOUNDRY_EVM_VERSION=london FOUNDRY_OPTIMIZER_RUNS=200
+        verify_contract "$guard_constructor_args" "$guard_address" src/deployer/SafeGuard.sol:ZeroExSettlerDeployerSafeGuardOnePointFourPointOne 0.8.25
+    )
 
     echo 'Run ./sh/verify_settler.sh and ./sh/verify_bridge_settler.sh to verify newly-deployed Settlers' >&2
 fi
@@ -421,35 +390,9 @@ echo '"governance": {' >&2
 echo '	"upgradeSafe": "'"$upgrade_safe"'",' >&2
 echo '	"deploymentSafe": "'"$deployment_safe"'",' >&2
 echo '	"pause": "'"$ice_cold_coffee"'",' >&2
-if [[ $era_vm = [Ff]alse ]] ; then
-    echo '	"daoSafe": "'"$dao_safe"'",' >&2
-    echo '	"timelock": "'"$guard_address"'"' >&2
-else
-    echo '	"daoSafe": "'"$dao_safe"'"' >&2
-fi
+echo '	"daoSafe": "'"$dao_safe"'",' >&2
+echo '	"timelock": "'"$guard_address"'"' >&2
 echo '},' >&2
 echo '"deployment": {' >&2
 echo '	"deployer": "'"$deployer_proxy"'"' >&2
 echo '}' >&2
-
-if [[ $era_vm != [Ff]alse ]] ; then
-    echo '' >&2
-    echo '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!' >&2
-    echo '!!!                          DANGER                             !!!' >&2
-    echo '!!!                                                             !!!' >&2
-    echo '!!! The SafeGuard (timelock) is NOT deployed and NOT installed  !!!' >&2
-    echo '!!! EraVM cannot deploy the guard atomically with the Safes     !!!' >&2
-    echo '!!! The upgrade Safe is UNPROTECTED until the guard is          !!!' >&2
-    echo '!!! installed                                                   !!!' >&2
-    echo '!!!                                                             !!!' >&2
-    echo '!!! Do this IMMEDIATELY:                                        !!!' >&2
-    echo '!!!   1. deploy the guard:                                      !!!' >&2
-    printf '!!!      %-55s!!!\n' "BROADCAST=Yes ./sh/deploy_safeguard.sh $chain_name" >&2
-    echo '!!!   2. queue ONE multisend transaction on the upgrade Safe    !!!' >&2
-    echo '!!!      that calls `Safe.setGuard(<guard>)` and then           !!!' >&2
-    echo '!!!      `Guard.setDelay(432000)` (5 days); collect signatures; !!!' >&2
-    echo '!!!      execute it                                             !!!' >&2
-    echo '!!!   3. add the guard address as `governance.timelock` in      !!!' >&2
-    echo '!!!      chain_config.json                                      !!!' >&2
-    echo '!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!' >&2
-fi

@@ -20,7 +20,6 @@ library SafeConfig {
                 || block.chainid == 196 // xlayer
                 || block.chainid == 480 // worldchain
                 || block.chainid == 999 // hyperevm
-                || block.chainid == 2741 // abstract
                 || block.chainid == 4217 // tempo
                 || block.chainid == 4663 // robinhood
                 || block.chainid == 5042 // arc
@@ -43,40 +42,6 @@ library SafeConfig {
         }
         if (
             block.chainid == 10 // optimism
-                || block.chainid == 56 // bnb
-                || block.chainid == 130 // unichain
-                || block.chainid == 137 // polygon
-                || block.chainid == 143 // monad
-                || block.chainid == 196 // xlayer
-                || block.chainid == 480 // worldchain
-                || block.chainid == 999 // hyperevm
-                || block.chainid == 2741 // abstract
-                || block.chainid == 4217 // tempo
-                || block.chainid == 4663 // robinhood
-                || block.chainid == 5042 // arc
-                || block.chainid == 8453 // base
-                || block.chainid == 9745 // plasma
-                || block.chainid == 42161 // arbitrum
-                || block.chainid == 43114 // avalanche
-                || block.chainid == 57073 // ink
-                || block.chainid == 59144 // linea
-                || block.chainid == 99901 // elysium
-                || block.chainid == 11155111 // sepolia
-        ) {
-            return false;
-        }
-        revert(string.concat("Unrecognized chainid ", ItoA.itoa(block.chainid)));
-    }
-
-    function isEraVm() internal view returns (bool) {
-        if (
-            block.chainid == 2741 // abstract
-        ) {
-            return true;
-        }
-        if (
-            block.chainid == 1 // ethereum
-                || block.chainid == 10 // optimism
                 || block.chainid == 56 // bnb
                 || block.chainid == 130 // unichain
                 || block.chainid == 137 // polygon
