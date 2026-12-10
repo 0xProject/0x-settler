@@ -149,7 +149,6 @@ declare -ra candidate_factories=(
     0x4e59b44847b379578588920cA78FbF26c0B4956C # Arachnid ("Nick's method")
     0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7 # Safe Singleton Factory
     0xC0DEb853af168215879d284cc8B4d0A645fA9b0E # ERC-7955
-    0x0000000000000000000000000000000000000012 # EIP-7997
 )
 declare -rA singleton_inithash=(
     [ZeroExSettlerDeployerSafeGuardOnePointThree]=0x49f30800a6ac5996a48b80c47ff20f19f8728812498a2a7fe75a14864fab6438

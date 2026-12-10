@@ -300,10 +300,10 @@ dao_safe="$(cast to-check-sum-address "0x${dao_safe:26:40}")"
 declare -r dao_safe
 
 # compute guard (timelock) address
-declare guard_address
 declare guard_constructor_args
 guard_constructor_args="$(cast abi-encode 'constructor(address)' "$upgrade_safe")"
 declare -r guard_constructor_args
+declare guard_address
 guard_address="$(cast keccak "$(cast concat-hex 0xff "$safe_toehold" "$(cast hash-zero)" "$(cast keccak "$(cast concat-hex "$guard_bytecode" "$guard_constructor_args")")")")"
 guard_address="$(cast to-check-sum-address "0x${guard_address:26:40}")"
 declare -r guard_address

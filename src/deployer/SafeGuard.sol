@@ -354,12 +354,14 @@ abstract contract ZeroExSettlerDeployerSafeGuardBase is IGuard {
         0xe7bcbbfee5c3a9a42621a8cbb24d1eade8e9469bc40e23d16b5d0607ba27027a;
 
     function _isSupportedFactory(address deployer) private pure returns (bool) {
-        return deployer == _NONEIP155_CREATE2_FACTORY || deployer == _SAFE_SINGLETON_FACTORY
+        return deployer == _NONEIP155_CREATE2_FACTORY
+            || deployer == _SAFE_SINGLETON_FACTORY
             || deployer == _ERC7955_CREATE2_FACTORY;
     }
 
     function _isSupportedProxyCodeHash(bytes32 safeCodeHash) private pure returns (bool) {
-        return safeCodeHash == _SAFE_PROXY_1_1_CODEHASH || safeCodeHash == _SAFE_PROXY_1_3_CODEHASH
+        return safeCodeHash == _SAFE_PROXY_1_1_CODEHASH
+            || safeCodeHash == _SAFE_PROXY_1_3_CODEHASH
             || safeCodeHash == _SAFE_PROXY_1_4_CODEHASH;
     }
 

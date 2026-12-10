@@ -1432,7 +1432,8 @@ of `AllowanceHolder` addresses at the top of this file. Pay attention to the
 `extraFlags` and `extraScriptFlags` fields. `extraFlags` should be `--legacy` on
 L2s that bill the DA fee directly in the native asset (e.g. OP stack
 rollups). Include `--isolate` in `extraScriptFlags` on all chains. Also include
-`--skip-simulation` on chains with weird gas rules (i.e. Arbitrum, Mantle, Monad, MegaEth).
+`--skip-simulation` on chains with weird gas rules (i.e. Arbitrum, Mantle,
+Monad, MegaEth).
 
 First, you need somebody to give you a copy of `secrets.json`. If you don't have
 this, give up. Install [`scrypt`](https://github.com/Tarsnap/scrypt) and use it
@@ -1527,8 +1528,8 @@ Fifth, deploy `CrossChainReceiverFactory`. Send 2 wei of value to the wnative
 storage setter address (`0x000000000000F01B1D1c8EEF6c6cF71a0b658Fbc` unless
 something has gone very wrong). Run the deployment script in simulation mode
 [`DECRYPT_SECRETS=no BROADCAST=no ./sh/deploy_crosschainfactory.sh
-<CHAIN_NAME>`](sh/deploy_crosschainfactory.sh). On chains without
-`SELFDESTRUCT` support, edit the script to comment-out the cleanup calls to `"$shim"` and
+<CHAIN_NAME>`](sh/deploy_crosschainfactory.sh). On chains without `SELFDESTRUCT`
+support, edit the script to comment-out the cleanup calls to `"$shim"` and
 `"$wnative_storage"` (the ones with a payload/calldata of `0x00000000`). Then
 fully fund the wnative storage setter address (it takes about 1.4Mgas; give
 yourself some buffer and adjust for the prevailing gas price) and re-run with
@@ -1554,7 +1555,8 @@ Eighth, make _damn_ sure that you've got the correct configuration in
 [`chain_config.json`](chain_config.json). If you screw this up, you'll burn the
 vanity address. Run [`BROADCAST=no ./sh/deploy_new_chain.sh
 <CHAIN_NAME>`](sh/deploy_new_chain.sh) a bunch of times. Deploy to a testnet.
-Simulate each individual transaction in [Tenderly](https://dashboard.tenderly.co/).
+Simulate each individual transaction in
+[Tenderly](https://dashboard.tenderly.co/).
 
 Ninth, you need have enough native asset in _**each**_ of the deployer addresses
 (there are two: `iceColdCoffee` and `deployer`) listed in
