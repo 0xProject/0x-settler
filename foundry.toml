@@ -1,4 +1,3 @@
-[profile.""] # added for foundry-zksync to detect profile.default
 [profile.default]
 unchecked_cheatcode_artifacts = true
 ignored_error_codes = [2394, 2424, 4591, 5159, 9170]
@@ -22,8 +21,6 @@ ffi = true
 fs_permissions = [
     { access = "read-write", path = ".forge-snapshots/" },
     { access = "read", path = "out" },
-    { access = "read", path = "zkout" },
-    { access = "read", path = "script/" },
 ]
 gas_snapshot_emit = true
 
@@ -31,10 +28,6 @@ gas_snapshot_emit = true
 [profile.default.optimizer_details]
 constantOptimizer = true
 yul = true
-
-[profile.default.zksync]
-bytecode_hash = "none"
-cbor_metadata = false
 
 [profile.integration]
 no_match_path = "test/unit/*"

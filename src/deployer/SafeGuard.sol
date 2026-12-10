@@ -350,24 +350,21 @@ abstract contract ZeroExSettlerDeployerSafeGuardBase is IGuard {
         0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c;
 
     // This is the correct hash only if this contract has been compiled for the London hardfork
-    function _EVM_VERSION_DUMMY_INITHASH() internal pure virtual returns (bytes32) {
-        return 0xe7bcbbfee5c3a9a42621a8cbb24d1eade8e9469bc40e23d16b5d0607ba27027a;
-    }
+    bytes32 private constant _EVM_VERSION_DUMMY_INITHASH =
+        0xe7bcbbfee5c3a9a42621a8cbb24d1eade8e9469bc40e23d16b5d0607ba27027a;
 
-    function _isSupportedFactory(address deployer) internal pure virtual returns (bool) {
-        return deployer == _NONEIP155_CREATE2_FACTORY
-            || deployer == _SAFE_SINGLETON_FACTORY
+    function _isSupportedFactory(address deployer) private pure returns (bool) {
+        return deployer == _NONEIP155_CREATE2_FACTORY || deployer == _SAFE_SINGLETON_FACTORY
             || deployer == _ERC7955_CREATE2_FACTORY;
     }
 
-    function _isSupportedProxyCodeHash(bytes32 safeCodeHash) internal pure virtual returns (bool) {
-        return safeCodeHash == _SAFE_PROXY_1_1_CODEHASH
-            || safeCodeHash == _SAFE_PROXY_1_3_CODEHASH
+    function _isSupportedProxyCodeHash(bytes32 safeCodeHash) private pure returns (bool) {
+        return safeCodeHash == _SAFE_PROXY_1_1_CODEHASH || safeCodeHash == _SAFE_PROXY_1_3_CODEHASH
             || safeCodeHash == _SAFE_PROXY_1_4_CODEHASH;
     }
 
     function _constructorChecks() internal view returns (bool result) {
-        result = keccak256(type(EvmVersionDummy).creationCode) == _EVM_VERSION_DUMMY_INITHASH();
+        result = keccak256(type(EvmVersionDummy).creationCode) == _EVM_VERSION_DUMMY_INITHASH;
         result = result && _isSupportedProxyCodeHash(address(safe).codehash);
         result = result && _isSupportedFactory(msg.sender);
         result = result && _SINGLETON.code.length != 0;
@@ -375,7 +372,7 @@ abstract contract ZeroExSettlerDeployerSafeGuardBase is IGuard {
         result = result && _MULTISEND.code.length != 0;
     }
 
-    function _predictCreate2(bytes32 inithash) internal view virtual returns (address) {
+    function _predictCreate2(bytes32 inithash) private view returns (address) {
         return address(
             uint160(uint256(keccak256(bytes.concat(bytes1(0xff), bytes20(uint160(msg.sender)), bytes32(0), inithash))))
         );
@@ -1038,60 +1035,16 @@ abstract contract ZeroExSettlerDeployerSafeGuardBase is IGuard {
     }
 }
 
-abstract contract ZeroExSettlerDeployerSafeGuardEraVm is ZeroExSettlerDeployerSafeGuardBase {
-    address private constant _SAFE_SINGLETON_FACTORY_ERAVM = 0xaECDbB0a3B1C6D1Fe1755866e330D82eC81fD4FD;
-
-    // These aren't so much a "hash" as they are a versioned discriminator
-    // ref: https://web.archive.org/web/20251108134721/https://matter-labs.github.io/zksync-era/core/latest/guides/advanced/12_alternative_vm_intro.html#bytecode-hashes
-    bytes32 private constant _SAFE_PROXY_1_3_ERAVM_CODEHASH =
-        0x0100004124426fb9ebb25e27d670c068e52f9ba631bd383279a188be47e3f86d;
-    bytes32 private constant _SAFE_PROXY_1_4_ERAVM_CODEHASH =
-        0x0100003b6cfa15bd7d1cae1c9c022074524d7785d34859ad0576d8fab4305d4f;
-
-    // On EraVM, `type(C).creationCode` lowers to a compact deployment descriptor rather than the
-    // full contract bytecode. This constant is `keccak256(type(EvmVersionDummy).creationCode)` when
-    // compiled with zksolc
-    function _EVM_VERSION_DUMMY_INITHASH() internal pure virtual override returns (bytes32) {
-        return 0xfce4b7826969737d1006560c768bc061ede964f30aea2c10743c4abd11f1ae3b;
-    }
-
-    function _isSupportedFactory(address deployer) internal pure virtual override returns (bool) {
-        return deployer == _SAFE_SINGLETON_FACTORY_ERAVM;
-    }
-
-    function _isSupportedProxyCodeHash(bytes32 safeCodeHash) internal pure virtual override returns (bool) {
-        return safeCodeHash == _SAFE_PROXY_1_3_ERAVM_CODEHASH || safeCodeHash == _SAFE_PROXY_1_4_ERAVM_CODEHASH;
-    }
-
-    function _predictCreate2(bytes32 inithash) internal view virtual override returns (address) {
-        return address(
-            uint160(
-                uint256(
-                    keccak256(
-                        bytes.concat(
-                            keccak256("zksyncCreate2"),
-                            bytes32(uint256(uint160(msg.sender))),
-                            bytes32(0),
-                            inithash,
-                            keccak256("")
-                        )
-                    )
-                )
-            )
-        );
-    }
-}
-
 contract ZeroExSettlerDeployerSafeGuardOnePointThree is ZeroExSettlerDeployerSafeGuardBase {
-    function _singletonInithash() internal pure virtual override returns (bytes32) {
+    function _singletonInithash() internal pure override returns (bytes32) {
         return 0x49f30800a6ac5996a48b80c47ff20f19f8728812498a2a7fe75a14864fab6438;
     }
 
-    function _fallbackInithash() internal pure virtual override returns (bytes32) {
+    function _fallbackInithash() internal pure override returns (bytes32) {
         return 0x272190de126b4577e187d9f00b9ca5daeae76d771965d734876891a51f9c43d8;
     }
 
-    function _multisendInithash() internal pure virtual override returns (bytes32) {
+    function _multisendInithash() internal pure override returns (bytes32) {
         return 0x35e699c3e43ec3e03a101730ab916c5e540893eaaf806451e929d138c3ff53b7;
     }
 
@@ -1112,88 +1065,16 @@ contract ZeroExSettlerDeployerSafeGuardOnePointThree is ZeroExSettlerDeployerSaf
     }
 }
 
-contract ZeroExSettlerDeployerSafeGuardOnePointThreeEraVm is
-    ZeroExSettlerDeployerSafeGuardEraVm,
-    ZeroExSettlerDeployerSafeGuardOnePointThree
-{
-    function _singletonInithash()
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardOnePointThree)
-        returns (bytes32)
-    {
-        return 0x0100080f935a1a562e892e1e71d9a0ca8cd349d19a413e0b7e7172c5e8c83ed1;
-    }
-
-    function _fallbackInithash()
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardOnePointThree)
-        returns (bytes32)
-    {
-        return 0x010002416a25dcb4ee218297a41538dde5937bbf8b64e5d3656217e27fd04d19;
-    }
-
-    function _multisendInithash()
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardOnePointThree)
-        returns (bytes32)
-    {
-        return 0x0100002daeda170fa43cc4e00e452a18debfe54f988fa3484ab08e7f22ee79d5;
-    }
-
-    constructor(ISafeMinimal _safe) ZeroExSettlerDeployerSafeGuardOnePointThree(_safe) {}
-
-    // Appease the almighty compiler because Solidity inheritance is stupid
-
-    function _EVM_VERSION_DUMMY_INITHASH()
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardEraVm)
-        returns (bytes32)
-    {
-        return super._EVM_VERSION_DUMMY_INITHASH();
-    }
-
-    function _isSupportedFactory(address deployer)
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardEraVm)
-        returns (bool)
-    {
-        return super._isSupportedFactory(deployer);
-    }
-
-    function _isSupportedProxyCodeHash(bytes32 safeCodeHash)
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardEraVm)
-        returns (bool)
-    {
-        return super._isSupportedProxyCodeHash(safeCodeHash);
-    }
-
-    function _predictCreate2(bytes32 inithash)
-        internal
-        view
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardEraVm)
-        returns (address)
-    {
-        return super._predictCreate2(inithash);
-    }
-}
-
 contract ZeroExSettlerDeployerSafeGuardOnePointFourPointOne is IERC165, ZeroExSettlerDeployerSafeGuardBase {
-    function _singletonInithash() internal pure virtual override returns (bytes32) {
+    function _singletonInithash() internal pure override returns (bytes32) {
         return 0x3555bd3ee95b1c6605c602740d71efaf200068e0395ccd701ac82ab8e42307bd;
     }
 
-    function _fallbackInithash() internal pure virtual override returns (bytes32) {
+    function _fallbackInithash() internal pure override returns (bytes32) {
         return 0x5a63128db658d8601220c014848acd6c27b855a0427f0181eb3ba8c25e2d3e95;
     }
 
-    function _multisendInithash() internal pure virtual override returns (bytes32) {
+    function _multisendInithash() internal pure override returns (bytes32) {
         return 0xa7934433f19155c708af2674b14c6c8b591fedbed7b01ce8cf64014f307468a0;
     }
 
@@ -1223,77 +1104,5 @@ contract ZeroExSettlerDeployerSafeGuardOnePointFourPointOne is IERC165, ZeroExSe
             return msg.sender == address(_safe) && uint32(interfaceID) == uint32(type(IGuard).interfaceId)
                 && _checkAfterExecutionReturnBool(_safe);
         }
-    }
-}
-
-contract ZeroExSettlerDeployerSafeGuardOnePointFourPointOneEraVm is
-    ZeroExSettlerDeployerSafeGuardEraVm,
-    ZeroExSettlerDeployerSafeGuardOnePointFourPointOne
-{
-    function _singletonInithash()
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardOnePointFourPointOne)
-        returns (bytes32)
-    {
-        return 0x010006c19437ff25b448f038f7ea0a4c910e0ae9cd8e55f2d199b7916b72eb1e;
-    }
-
-    function _fallbackInithash()
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardOnePointFourPointOne)
-        returns (bytes32)
-    {
-        return 0x01000227ab67505fb2fa65c81aceddb0a46ddbf3b974583188beda4c5e90417c;
-    }
-
-    function _multisendInithash()
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardOnePointFourPointOne)
-        returns (bytes32)
-    {
-        return 0x0100002f5fb8e4746cf6c3f70d2aba9d82d3f2045150860e9cfb7a336caa9690;
-    }
-
-    constructor(ISafeMinimal _safe) ZeroExSettlerDeployerSafeGuardOnePointFourPointOne(_safe) {}
-
-    // Appease the almighty compiler because Solidity inheritance is stupid
-
-    function _EVM_VERSION_DUMMY_INITHASH()
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardEraVm)
-        returns (bytes32)
-    {
-        return super._EVM_VERSION_DUMMY_INITHASH();
-    }
-
-    function _isSupportedFactory(address deployer)
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardEraVm)
-        returns (bool)
-    {
-        return super._isSupportedFactory(deployer);
-    }
-
-    function _isSupportedProxyCodeHash(bytes32 safeCodeHash)
-        internal
-        pure
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardEraVm)
-        returns (bool)
-    {
-        return super._isSupportedProxyCodeHash(safeCodeHash);
-    }
-
-    function _predictCreate2(bytes32 inithash)
-        internal
-        view
-        override(ZeroExSettlerDeployerSafeGuardBase, ZeroExSettlerDeployerSafeGuardEraVm)
-        returns (address)
-    {
-        return super._predictCreate2(inithash);
     }
 }

@@ -130,78 +130,41 @@ if [[ ${safe:-null} == [nN][uU][lL][lL] ]] ; then
 fi
 
 declare safe_codehash
-if [[ $era_vm = [Tt]rue ]] ; then
-    # On EraVM an account's codehash is the versioned bytecode hash recorded by the AccountCodeStorage
-    # system contract, not the keccak256 of its code.
-    # https://docs.zksync.io/zksync-protocol/contracts/system-contracts#accountcodestorage
-    safe_codehash="$(cast call --rpc-url "$rpc_url" 0x0000000000000000000000000000000000008002 'getCodeHash(uint256)(bytes32)' "$safe")"
-    case "$safe_codehash" in
-        0x0100004124426fb9ebb25e27d670c068e52f9ba631bd383279a188be47e3f86d|\
-        0x0100003b6cfa15bd7d1cae1c9c022074524d7785d34859ad0576d8fab4305d4f) ;;
-        *)
-            die 'Upgrade Safe ('"$safe"') is not a recognized EraVM Safe proxy (codehash '"$safe_codehash"')'
-            ;;
-    esac
-else
-    safe_codehash="$(cast keccak "$(cast code --rpc-url "$rpc_url" "$safe")")"
-    case "$safe_codehash" in
-        0xaea7d4252f6245f301e540cfbee27d3a88de543af8e49c5c62405d5499fab7e5|\
-        0xb89c1b3bdf2cf8827818646bce9a8f6e372885f8c55e5c07acbd307cb133b000|\
-        0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c) ;;
-        *)
-            die 'Upgrade Safe ('"$safe"') is not a recognized Safe proxy (codehash '"$safe_codehash"')'
-            ;;
-    esac
-fi
+safe_codehash="$(cast keccak "$(cast code --rpc-url "$rpc_url" "$safe")")"
+case "$safe_codehash" in
+    0xaea7d4252f6245f301e540cfbee27d3a88de543af8e49c5c62405d5499fab7e5|\
+    0xb89c1b3bdf2cf8827818646bce9a8f6e372885f8c55e5c07acbd307cb133b000|\
+    0xd7d408ebcd99b2b70be43e20253d6d92a8ea8fab29bd3be7f55b10032331fb4c) ;;
+    *)
+        die 'Upgrade Safe ('"$safe"') is not a recognized Safe proxy (codehash '"$safe_codehash"')'
+        ;;
+esac
 declare -r safe_codehash
 
 declare onchain_singleton
 onchain_singleton="$(cast call --rpc-url "$rpc_url" "$safe" 'masterCopy()(address)')"
 declare -r onchain_singleton
 
-declare -a candidate_factories
-declare -A singleton_inithash
-if [[ $era_vm = [Tt]rue ]] ; then
-    candidate_factories=(0xaECDbB0a3B1C6D1Fe1755866e330D82eC81fD4FD)
-    singleton_inithash=(
-        [ZeroExSettlerDeployerSafeGuardOnePointThreeEraVm]=0x0100080f935a1a562e892e1e71d9a0ca8cd349d19a413e0b7e7172c5e8c83ed1
-        [ZeroExSettlerDeployerSafeGuardOnePointFourPointOneEraVm]=0x010006c19437ff25b448f038f7ea0a4c910e0ae9cd8e55f2d199b7916b72eb1e
-    )
-else
-    candidate_factories=(
-        0x4e59b44847b379578588920cA78FbF26c0B4956C # Arachnid ("Nick's method")
-        0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7 # Safe Singleton Factory
-        0xC0DEb853af168215879d284cc8B4d0A645fA9b0E # ERC-7955
-        0x0000000000000000000000000000000000000012 # EIP-7997
-    )
-    singleton_inithash=(
-        [ZeroExSettlerDeployerSafeGuardOnePointThree]=0x49f30800a6ac5996a48b80c47ff20f19f8728812498a2a7fe75a14864fab6438
-        [ZeroExSettlerDeployerSafeGuardOnePointFourPointOne]=0x3555bd3ee95b1c6605c602740d71efaf200068e0395ccd701ac82ab8e42307bd
-    )
-fi
+declare -ra candidate_factories=(
+    0x4e59b44847b379578588920cA78FbF26c0B4956C # Arachnid ("Nick's method")
+    0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7 # Safe Singleton Factory
+    0xC0DEb853af168215879d284cc8B4d0A645fA9b0E # ERC-7955
+    0x0000000000000000000000000000000000000012 # EIP-7997
+)
+declare -rA singleton_inithash=(
+    [ZeroExSettlerDeployerSafeGuardOnePointThree]=0x49f30800a6ac5996a48b80c47ff20f19f8728812498a2a7fe75a14864fab6438
+    [ZeroExSettlerDeployerSafeGuardOnePointFourPointOne]=0x3555bd3ee95b1c6605c602740d71efaf200068e0395ccd701ac82ab8e42307bd
+)
 
 function predict_create2 {
     cast create2 --deployer "$1" --salt "$(cast hash-zero)" --init-code-hash "$2"
-}
-
-function predict_create2_era_vm {
-    if (( ${#1} != 42 || ${#2} != 66 || ${#3} != 66 )) ; then
-        die 'predict_create2_era_vm: argument has the wrong width'
-    fi
-    declare _predict_out
-    _predict_out="$(cast keccak "$(cast concat-hex "$(cast keccak zksyncCreate2)" "$(cast to-uint256 "$1")" "$(cast hash-zero)" "$2" "$3")")"
-    cast to-check-sum-address "0x${_predict_out:26:40}"
 }
 
 declare guard_contract='' factory=''
 declare _f _v _predicted_singleton
 for _f in "${candidate_factories[@]}" ; do
     for _v in "${!singleton_inithash[@]}" ; do
-        if [[ $era_vm = [Tt]rue ]] ; then
-            _predicted_singleton="$(predict_create2_era_vm "$_f" "${singleton_inithash[$_v]}" "$(cast keccak 0x)")"
-        else
-            _predicted_singleton="$(predict_create2 "$_f" "${singleton_inithash[$_v]}")"
-        fi
+        _predicted_singleton="$(predict_create2 "$_f" "${singleton_inithash[$_v]}")"
         if [[ $_predicted_singleton == "$onchain_singleton" ]] ; then
             guard_contract="$_v"
             factory="$_f"
@@ -238,28 +201,14 @@ declare constructor_args
 constructor_args="$(cast abi-encode 'constructor(address)' "$safe")"
 declare -r constructor_args
 
+forge clean
+forge build src/deployer/SafeGuard.sol
+declare guard_bytecode initcode
+guard_bytecode="$(forge inspect src/deployer/SafeGuard.sol:"$guard_contract" bytecode)"
+initcode="$(cast concat-hex "$guard_bytecode" "$constructor_args")"
+declare -r guard_bytecode initcode
 declare predicted
-if [[ $era_vm = [Tt]rue ]] ; then
-    # EraVM bytecode requires zkSync-aware artifacts
-    require_zk_foundry
-    forge clean
-    forge build --zksync --zk-compile src/deployer/SafeGuard.sol
-    declare art="$project_root/zkout/SafeGuard.sol/$guard_contract.json"
-    declare bytecode_hash guard_bytecode
-    bytecode_hash="0x$(jq -Mr '.hash' "$art")"
-    guard_bytecode="0x$(jq -Mr '.bytecode.object' "$art")"
-    declare -r bytecode_hash guard_bytecode
-    predicted="$(predict_create2_era_vm "$factory" "$bytecode_hash" "$(cast keccak "$constructor_args")")"
-else
-    require_vanilla_foundry
-    forge clean
-    forge build src/deployer/SafeGuard.sol
-    declare guard_bytecode initcode
-    guard_bytecode="$(forge inspect src/deployer/SafeGuard.sol:"$guard_contract" bytecode)"
-    initcode="$(cast concat-hex "$guard_bytecode" "$constructor_args")"
-    declare -r guard_bytecode initcode
-    predicted="$(predict_create2 "$factory" "$(cast keccak "$initcode")")"
-fi
+predicted="$(predict_create2 "$factory" "$(cast keccak "$initcode")")"
 declare -r predicted
 
 echo 'SafeGuard variant : '"$guard_contract" >&2
@@ -271,21 +220,13 @@ if [[ $(cast code --rpc-url "$rpc_url" "$predicted") != '0x' ]] ; then
     exit 0
 fi
 
-declare -a deploy_args zk_tx_flags=()
-if [[ $era_vm = [Tt]rue ]] ; then
-    declare _create2_calldata
-    _create2_calldata="$(cast calldata 'create2(bytes32,bytes32,bytes)' "$(cast hash-zero)" "$bytecode_hash" "$constructor_args")"
-    deploy_args=("$factory" "$(cast concat-hex "$(cast hash-zero)" "$_create2_calldata")")
-    zk_tx_flags=(--zksync --zk-factory-deps "$guard_bytecode")
-else
-    deploy_args=("$factory" "$(cast concat-hex "$(cast hash-zero)" "$initcode")")
-fi
-declare -r -a deploy_args zk_tx_flags
+deploy_args=("$factory" "$(cast concat-hex "$(cast hash-zero)" "$initcode")")
+declare -ra deploy_args
 
 declare -i gas_limit
 if [[ ${BROADCAST-no} = [Yy]es ]] ; then
     declare -i gas_estimate
-    gas_estimate="$(cast estimate --from "$signer" --rpc-url "$rpc_url" --gas-price $gas_price "${extra_flags[@]}" "${zk_tx_flags[@]}" "${deploy_args[@]}")"
+    gas_estimate="$(cast estimate --from "$signer" --rpc-url "$rpc_url" --gas-price $gas_price "${extra_flags[@]}" "${deploy_args[@]}")"
     declare -r -i gas_estimate
     gas_limit="$(apply_gas_multiplier $gas_estimate)"
 else
@@ -311,112 +252,7 @@ fi
 declare -r -a maybe_broadcast
 declare -r submit_rpc
 
-if [[ ${BROADCAST-no} = [Yy]es && $era_vm = [Tt]rue ]] ; then
-    # Frame only builds standard Ethereum transaction types, but publishing the guard
-    # bytecode rides exclusively on the factory-deps field of EraVM's native EIP-712
-    # transaction type (0x71). That type is authorized by an EIP-712 typed-data
-    # signature, which Frame does provide: collect Frame's signature over the
-    # transaction via eth_signTypedData_v4, then serialize the transaction ourselves
-    # and broadcast it directly to the chain's RPC.
-    if [[ $wallet_type != 'frame' ]] ; then
-        die 'The EraVM deployment flow only supports the "frame" wallet type'
-    fi
-
-    declare -i nonce
-    nonce="$(cast nonce --rpc-url "$rpc_url" "$signer")"
-    declare -r -i nonce
-    # protocol default gas-per-pubdata limit for type 0x71 transactions
-    declare -r -i gas_per_pubdata=0xc350
-
-    declare typed_data
-    typed_data="$(jq -Mcn \
-        --arg from "$(cast to-dec "$signer")" \
-        --arg to "$(cast to-dec "$factory")" \
-        --arg gasLimit "$gas_limit" \
-        --arg gasPerPubdata "$gas_per_pubdata" \
-        --arg maxFee "$gas_price" \
-        --arg nonce "$nonce" \
-        --arg data "${deploy_args[1]}" \
-        --arg depHash "$bytecode_hash" \
-        --arg chainId "$chainid" \
-        '{
-          "types": {
-            "EIP712Domain": [
-              {"name": "name", "type": "string"},
-              {"name": "version", "type": "string"},
-              {"name": "chainId", "type": "uint256"}
-            ],
-            "Transaction": [
-              {"name": "txType", "type": "uint256"},
-              {"name": "from", "type": "uint256"},
-              {"name": "to", "type": "uint256"},
-              {"name": "gasLimit", "type": "uint256"},
-              {"name": "gasPerPubdataByteLimit", "type": "uint256"},
-              {"name": "maxFeePerGas", "type": "uint256"},
-              {"name": "maxPriorityFeePerGas", "type": "uint256"},
-              {"name": "paymaster", "type": "uint256"},
-              {"name": "nonce", "type": "uint256"},
-              {"name": "value", "type": "uint256"},
-              {"name": "data", "type": "bytes"},
-              {"name": "factoryDeps", "type": "bytes32[]"},
-              {"name": "paymasterInput", "type": "bytes"}
-            ]
-          },
-          "primaryType": "Transaction",
-          "domain": {"name": "zkSync", "version": "2", "chainId": $chainId},
-          "message": {
-            "txType": "113",
-            "from": $from,
-            "to": $to,
-            "gasLimit": $gasLimit,
-            "gasPerPubdataByteLimit": $gasPerPubdata,
-            "maxFeePerGas": $maxFee,
-            "maxPriorityFeePerGas": $maxFee,
-            "paymaster": "0",
-            "nonce": $nonce,
-            "value": "0",
-            "data": $data,
-            "factoryDeps": [$depHash],
-            "paymasterInput": "0x"
-          }
-        }')"
-    declare -r typed_data
-
-    declare signature
-    echo 'Requesting EIP-712 signature from Frame' >&2
-    signature="$(cast rpc --rpc-url 'http://127.0.0.1:1248' --raw eth_signTypedData_v4 "$(jq -Mcn --arg signer "$signer" --arg typed_data "$typed_data" '[$signer, $typed_data]')" | jq -Mr .)"
-    if (( ${#signature} != 132 )) ; then
-        die 'Frame returned a malformed signature: '"$signature"
-    fi
-    # the bootloader's DefaultAccount accepts only v in {27,28}
-    declare -i sig_v
-    sig_v=$(( 16#${signature:130:2} ))
-    if (( sig_v < 27 )) ; then
-        signature="${signature:0:130}$(printf '%02x' $(( sig_v + 27 )))"
-    fi
-    declare -r signature
-
-    # `cast to-rlp` encodes JSON numbers as canonical RLP integers (zero is the empty
-    # byte string); hex strings are encoded as raw byte strings.
-    declare raw_tx
-    raw_tx="$(cast concat-hex 0x71 "$(cast to-rlp "$(jq -Mcn \
-        --argjson nonce "$nonce" \
-        --argjson gasPrice "$gas_price" \
-        --argjson gasLimit "$gas_limit" \
-        --arg to "$factory" \
-        --arg data "${deploy_args[1]}" \
-        --argjson chainId "$chainid" \
-        --arg from "$signer" \
-        --argjson gasPerPubdata "$gas_per_pubdata" \
-        --arg dep "$guard_bytecode" \
-        --arg sig "$signature" \
-        '[$nonce, $gasPrice, $gasPrice, $gasLimit, $to, 0, $data, $chainId, "0x", "0x", $chainId, $from, $gasPerPubdata, [$dep], $sig, []]')")")"
-    declare -r raw_tx
-
-    cast publish --rpc-url "$rpc_url" "$raw_tx"
-else
-    cast "${maybe_broadcast[@]}" --from "$signer" --rpc-url "$submit_rpc" --gas-price $gas_price --gas-limit $gas_limit "${extra_flags[@]}" "${zk_tx_flags[@]}" "${deploy_args[@]}"
-fi
+cast "${maybe_broadcast[@]}" --from "$signer" --rpc-url "$submit_rpc" --gas-price $gas_price --gas-limit $gas_limit "${extra_flags[@]}" "${deploy_args[@]}"
 
 if [[ ${BROADCAST-no} = [Yy]es ]] ; then
     sleep 60
