@@ -219,6 +219,7 @@ if [[ $(cast code --rpc-url "$rpc_url" "$predicted") != '0x' ]] ; then
     exit 0
 fi
 
+declare -a
 deploy_args=("$factory" "$(cast concat-hex "$(cast hash-zero)" "$initcode")")
 declare -ra deploy_args
 
