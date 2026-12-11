@@ -6,7 +6,7 @@ import {Attest} from "../../core/Attest.sol";
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
-import {BalancerV3} from "../../core/BalancerV3.sol";
+import {Frontier} from "../../core/Frontier.sol";
 import {Hanji} from "../../core/Hanji.sol";
 import {FreeMemory} from "../../utils/FreeMemory.sol";
 
@@ -34,7 +34,7 @@ import {uniswapV4MonadPoolManager, uniswapV4ForkId} from "../../core/univ4forks/
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 
-abstract contract MonadMixin is FreeMemory, SettlerBase, BalancerV3, UniswapV4, Hanji {
+abstract contract MonadMixin is FreeMemory, SettlerBase, Frontier, UniswapV4, Hanji {
     constructor() {
         assert(block.chainid == _chainId() || block.chainid == 31337);
     }
@@ -66,7 +66,7 @@ abstract contract MonadMixin is FreeMemory, SettlerBase, BalancerV3, UniswapV4, 
             ) = abi.decode(data, (address, IERC20, uint256, uint8, bool, uint256, uint256, bytes, uint256));
 
             sellToUniswapV4(recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
-        } else if (action == uint32(ISettlerActions.BALANCERV3.selector)) {
+        } else if (action == uint32(ISettlerActions.FRONTIER.selector)) {
             (
                 address recipient,
                 IERC20 sellToken,
@@ -78,7 +78,7 @@ abstract contract MonadMixin is FreeMemory, SettlerBase, BalancerV3, UniswapV4, 
                 uint256 amountOutMin
             ) = abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, bytes, uint256));
 
-            sellToBalancerV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
+            sellToFrontier(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
         } else if (action == uint32(ISettlerActions.HANJI.selector)) {
             (
                 IERC20 sellToken,

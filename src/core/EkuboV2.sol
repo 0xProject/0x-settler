@@ -357,7 +357,7 @@ abstract contract EkuboV2 is SettlerSwapAbstract {
                         IEkuboCore(msg.sender).unsafeForward(poolKey, amountSpecified, isToken1, sqrtRatio);
                 }
 
-                // Ekubo's sign convention here is backwards compared to UniV4/BalV3/PancakeInfinity
+                // Ekubo's sign convention here is backwards compared to UniV4/Frontier/PancakeInfinity
                 // `settledSellAmount` is positive, `settledBuyAmount` is negative. So the use of
                 // `asCredit` and `asDebt` below is misleading as they are actually debt and credit,
                 // respectively, in this context.

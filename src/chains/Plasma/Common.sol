@@ -5,7 +5,6 @@ import {SettlerBase} from "../../SettlerBase.sol";
 import {Select} from "../../core/Select.sol";
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
-import {BalancerV3} from "../../core/BalancerV3.sol";
 import {FreeMemory} from "../../utils/FreeMemory.sol";
 
 import {ISettlerActions} from "../../ISettlerActions.sol";
@@ -21,7 +20,7 @@ import {
 // Solidity inheritance is stupid
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 
-abstract contract PlasmaMixin is FreeMemory, SettlerBase, BalancerV3 {
+abstract contract PlasmaMixin is FreeMemory, SettlerBase {
     constructor() {
         assert(block.chainid == _chainId() || block.chainid == 31337);
     }
@@ -33,29 +32,11 @@ abstract contract PlasmaMixin is FreeMemory, SettlerBase, BalancerV3 {
     function _dispatch(uint256 i, uint256 action, bytes calldata data, AllowedSlippage memory slippage)
         internal
         virtual
-        override(SettlerSwapAbstract, SettlerBase)
+        override(SettlerBase)
         DANGEROUS_freeMemory
         returns (bool)
     {
-        if (super._dispatch(i, action, data, slippage)) {
-            return true;
-        } else if (action == uint32(ISettlerActions.BALANCERV3.selector)) {
-            (
-                address recipient,
-                IERC20 sellToken,
-                uint256 ppm,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                bytes memory fills,
-                uint256 amountOutMin
-            ) = abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, bytes, uint256));
-
-            sellToBalancerV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
-        } else {
-            return false;
-        }
-        return true;
+        return super._dispatch(i, action, data, slippage);
     }
 
     function _uniV3ForkInfo(uint8 forkId)
