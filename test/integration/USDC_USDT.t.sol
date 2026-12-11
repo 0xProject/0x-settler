@@ -5,7 +5,7 @@ import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {IERC4626} from "@forge-std/interfaces/IERC4626.sol";
 import {ICurveV2Pool} from "./vendor/ICurveV2Pool.sol";
 
-import {BalancerV3Test} from "./BalancerV3.t.sol";
+import {FrontierTest} from "./Frontier.t.sol";
 import {EkuboV2Test} from "./EkuboV2.t.sol";
 import {EkuboV3Test} from "./EkuboV3.t.sol";
 import {SettlerPairTest} from "./SettlerPairTest.t.sol";
@@ -13,23 +13,23 @@ import {SettlerPairTest} from "./SettlerPairTest.t.sol";
 // Solidity inheritance is stupid
 import {AllowanceHolderPairTest} from "./AllowanceHolderPairTest.t.sol";
 
-contract USDCUSDTTest is SettlerPairTest, BalancerV3Test, EkuboV2Test, EkuboV3Test {
-    function setUp() public override(SettlerPairTest, BalancerV3Test, EkuboV2Test, EkuboV3Test) {
+contract USDCUSDTTest is SettlerPairTest, FrontierTest, EkuboV2Test, EkuboV3Test {
+    function setUp() public override(SettlerPairTest, FrontierTest, EkuboV2Test, EkuboV3Test) {
         super.setUp();
         deal(address(toToken()), FROM, amount());
     }
 
-    function balancerV3Pool() internal pure override returns (address) {
-        // Aave-boosted USDC/USDT
-        return 0x89BB794097234E5E930446C0CeC0ea66b35D7570;
+    function frontierPool() internal pure override returns (address) {
+        // Aave V4 boosted USDC/USDT
+        return 0x19C725761212Db04235B929909530b1AE9e23f69;
     }
 
     function fromTokenWrapped() internal pure override returns (IERC4626) {
-        return IERC4626(0xD4fa2D31b7968E448877f69A96DE69f5de8cD23E); // aUSDC
+        return IERC4626(0x531E90a2376902DE8915789Fcc1075e3B0c153E7); // waCoreUSDC
     }
 
     function toTokenWrapped() internal pure override returns (IERC4626) {
-        return IERC4626(0x7Bc3485026Ac48b6cf9BaF0A377477Fff5703Af8); // aUSDT
+        return IERC4626(0x5eC44a70F309854fe04d495cFE1B5dA63DD1cc73); // waCoreUSDT
     }
 
     function _testName() internal pure override returns (string memory) {

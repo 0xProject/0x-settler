@@ -52,7 +52,7 @@ contract BaseSettlerMetaTxn is SettlerMetaTxn, BaseCommon {
                     recipient, forkId, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin
                 );
             }
-        } else if (action == uint32(ISettlerActions.METATXN_BALANCERV3_VIP.selector)) {
+        } else if (action == uint32(ISettlerActions.METATXN_FRONTIER_VIP.selector)) {
             (
                 address recipient,
                 ISignatureTransfer.PermitTransferFrom memory permit,
@@ -65,7 +65,7 @@ contract BaseSettlerMetaTxn is SettlerMetaTxn, BaseCommon {
                 data, (address, ISignatureTransfer.PermitTransferFrom, bool, uint256, uint256, bytes, uint256)
             );
 
-            sellToBalancerV3VIP(recipient, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
+            sellToFrontierVIP(recipient, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
         } else {
             return false;
         }

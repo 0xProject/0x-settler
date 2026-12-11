@@ -2,6 +2,18 @@
 
 ### Breaking changes
 
+* Replace `BALANCERV3`, `BALANCERV3_VIP`, and `METATXN_BALANCERV3_VIP` actions
+  with `FRONTIER`, `FRONTIER_VIP`, and `METATXN_FRONTIER_VIP` pointing to the
+  Frontier Vault (`0xFF00009C1A83Ec25434522ef355b99e9a70000FF`) on:
+  * Mainnet
+  * Base
+  * Monad
+* Remove `BALANCERV3`, `BALANCERV3_VIP`, and `METATXN_BALANCERV3_VIP` actions
+  from:
+  * Arbitrum
+  * Avalanche
+  * Optimism
+  * Plasma
 * Remove `DODOV1` action from all chains:
   * Arbitrum
   * Bnb
