@@ -219,25 +219,15 @@ library UnsafeVault {
             // `BufferWrapOrUnwrapParams` is a static type and contains no sub-objects (all its
             // members are value types), so the layout in calldata is just the layout in memory,
             // without any indirection.
-            // We know that it's safe to (temporarily) clobber the word in memory immediately before
-            // `params` because it is user-allocated (it's part of the `Notes` heap). If it were not
-            // user-allocated, this would be illegal as it could clobber a word that `solc` spilled
-            // from the stack into memory.
-
             let ptr := mload(0x40)
-            let clobberedPtr := sub(params, 0x20)
-            let clobberedVal := mload(clobberedPtr)
-            mstore(clobberedPtr, 0x43583be5) // selector for `erc4626BufferWrapOrUnwrap((uint8,uint8,address,uint256,uint256))`
-
-            if iszero(call(gas(), vault, 0x00, add(0x1c, clobberedPtr), 0xa4, 0x00, 0x60)) {
+            mstore(ptr, 0x43583be5) // selector for `erc4626BufferWrapOrUnwrap((uint8,uint8,address,uint256,uint256))`
+            mcopy(add(0x20, ptr), params, 0xa0)
+            if iszero(call(gas(), vault, 0x00, add(0x1c, ptr), 0xa4, ptr, 0x60)) {
                 returndatacopy(ptr, 0x00, returndatasize())
                 revert(ptr, returndatasize())
             }
-            amountIn := mload(0x20)
-            amountOut := mload(0x40)
-
-            mstore(clobberedPtr, clobberedVal)
-            mstore(0x40, ptr)
+            amountIn := mload(add(0x20, ptr))
+            amountOut := mload(add(0x40, ptr))
         }
     }
 }
