@@ -3,42 +3,33 @@ pragma solidity ^0.8.25;
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
-import {SafeTransferLib} from "../vendor/SafeTransferLib.sol";
-import {SettlerSwapAbstract} from "../SettlerAbstract.sol";
+import {FlashAccountingCallback} from "./FlashAccountingCallback.sol";
 
 import {UnsafeMath} from "../utils/UnsafeMath.sol";
 import {Ternary} from "../utils/Ternary.sol";
 import {FastLogic} from "../utils/FastLogic.sol";
 
-import {ZeroSellAmount} from "./SettlerErrors.sol";
 import "./Constants.sol" as Constants;
 
 import {BalanceDelta, IHooks, IPoolManager, UnsafePoolManager, IUnlockCallback} from "./UniswapV4Types.sol";
-import {CreditDebt, Encoder, NotePtr, NotesLib, State, Decoder, Take} from "./FlashAccountingCommon.sol";
+import {CreditDebt, Encoder, NotePtr, NotesLib, State, Decoder} from "./FlashAccountingCommon.sol";
 
 interface IRebateClaimer {
     function rebateClaimer() external view returns (address);
 }
 
-abstract contract UniswapV4 is SettlerSwapAbstract {
-    using SafeTransferLib for IERC20;
+abstract contract UniswapV4 is FlashAccountingCallback {
     using UnsafeMath for uint256;
     using UnsafeMath for int256;
     using Ternary for bool;
     using FastLogic for bool;
     using CreditDebt for int256;
     using UnsafePoolManager for IPoolManager;
-    using NotesLib for NotesLib.Note[];
 
     function _uniV4ForkInfo(uint8 forkId) internal view virtual returns (IPoolManager poolManager);
 
-    //// These two functions are the entrypoints to this set of actions. Because UniV4 has a
-    //// mandatory callback, and the vast majority of the business logic has to be executed inside
-    //// the callback, they're pretty minimal. Both end up inside the last function in this file
-    //// `unlockCallback`, which is where most of the business logic lives. Primarily, these
-    //// functions are concerned with correctly encoding the argument to
-    //// `POOL_MANAGER.unlock(...)`. Pay special attention to the `payer` field, which is what
-    //// signals to the callback whether we should be spending a coupon.
+    //// The pool manager requires a callback. Its payload identifies the payer so that all
+    //// fills can run before unused tokens are returned and any debt is settled.
 
     //// `forkId` selects the pool manager of a UniswapV4 deployment. The master list of fork IDs
     //// is `UNISWAPV4_FORKS.md` at the repository root.
@@ -100,13 +91,11 @@ abstract contract UniswapV4 is SettlerSwapAbstract {
             0
         );
         bytes memory encodedBuyAmount = _setOperatorAndCall(
-            address(_uniV4ForkInfo(forkId)), data, uint32(IUnlockCallback.unlockCallback.selector), _uniV4Callback
+            address(_uniV4ForkInfo(forkId)), data, uint32(IUnlockCallback.unlockCallback.selector), _uniswapV4Handler()
         );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
-            // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `unlockCallback` and that `unlockCallback` encoded the buy
-            // amount correctly.
+            // The vault returns the bytes from our callback unchanged, including the encoded buy amount.
             buyAmount := mload(add(0x60, encodedBuyAmount))
         }
     }
@@ -136,15 +125,22 @@ abstract contract UniswapV4 is SettlerSwapAbstract {
             0
         );
         bytes memory encodedBuyAmount = _setOperatorAndCall(
-            address(_uniV4ForkInfo(forkId)), data, uint32(IUnlockCallback.unlockCallback.selector), _uniV4Callback
+            address(_uniV4ForkInfo(forkId)), data, uint32(IUnlockCallback.unlockCallback.selector), _uniswapV4Handler()
         );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
-            // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `unlockCallback` and that `unlockCallback` encoded the buy
-            // amount correctly.
+            // The vault returns the bytes from our callback unchanged, including the encoded buy amount.
             buyAmount := mload(add(0x60, encodedBuyAmount))
         }
+    }
+
+    function _uniswapV4Handler()
+        internal
+        pure
+        virtual
+        returns (function(bytes calldata) internal returns (bytes memory))
+    {
+        return _uniV4Callback;
     }
 
     function _uniV4Callback(bytes calldata data) private returns (bytes memory) {
@@ -154,7 +150,7 @@ abstract contract UniswapV4 is SettlerSwapAbstract {
             data.length := calldataload(add(0x20, data.offset))
             data.offset := add(0x40, data.offset)
         }
-        return unlockCallback(data);
+        return _flashAccountingCallback(data, _uniswapV4Venue());
     }
 
     //// The following functions are the helper functions for `unlockCallback`. They abstract much
@@ -236,55 +232,15 @@ abstract contract UniswapV4 is SettlerSwapAbstract {
         bytes calldata sig
     ) private returns (uint256) {
         IPoolManager(msg.sender).unsafeSync(sellToken);
-        if (payer == address(this)) {
-            _checkRecipient(address(this), msg.sender, sellToken);
-            sellToken.safeTransfer(msg.sender, sellAmount);
-        } else {
-            // assert(payer == address(0));
-            ISignatureTransfer.SignatureTransferDetails memory transferDetails =
-                ISignatureTransfer.SignatureTransferDetails({to: msg.sender, requestedAmount: sellAmount});
-            _transferFrom(permit, transferDetails, sig, isForwarded);
-        }
+        _payFlashToken(sellToken, payer, sellAmount, permit, isForwarded, sig);
         return IPoolManager(msg.sender).unsafeSettle();
     }
 
-    function unlockCallback(bytes calldata data) private returns (bytes memory) {
-        address recipient;
-        uint256 minBuyAmount;
-        uint256 hashMul;
-        uint256 hashMod;
-        bool feeOnTransfer;
-        address payer;
-        (data, recipient, minBuyAmount, hashMul, hashMod, feeOnTransfer, payer) = Decoder.decodeHeader(data);
+    function _uniswapV4Venue() internal pure returns (FlashVenue memory) {
+        return FlashVenue(uint32(IPoolManager.take.selector), _uniswapV4Swaps, _pay);
+    }
 
-        // Set up `state` and `notes`. The other values are ancillary and might be used when we need
-        // to settle global sell token debt at the end of swapping.
-        (
-            bytes calldata newData,
-            State state,
-            NotesLib.Note[] memory notes,
-            ISignatureTransfer.PermitTransferFrom calldata permit,
-            bool isForwarded,
-            bytes calldata sig
-        ) = Decoder.initialize(data, hashMul, hashMod, payer);
-        {
-            NotePtr globalSell = state.globalSell();
-            if (payer != address(this)) {
-                globalSell.setAmount(
-                    _permitToSellAmountCalldata(
-                        address(0) /* sentinel for `_msgSender()` */,
-                        permit
-                    )
-                );
-            }
-            if (feeOnTransfer) {
-                globalSell.setAmount(_pay(globalSell.token(), payer, globalSell.amount(), permit, isForwarded, sig));
-            }
-            state.setGlobalSellAmount(globalSell.amount());
-        }
-        state.checkZeroSellAmount();
-        data = newData;
-
+    function _uniswapV4Swaps(bytes calldata data, State state, NotesLib.Note[] memory notes) private {
         // Now that we've unpacked and decoded the header, we can begin decoding the array of swaps
         // and executing them.
         IPoolManager.PoolKey memory key;
@@ -340,62 +296,6 @@ abstract contract UniswapV4 is SettlerSwapAbstract {
         // `data` has been consumed. All that remains is to settle out the net result of all the
         // swaps. Any credit in any token other than `state.buy.token` will be swept to
         // Settler. `state.buy.token` will be sent to `recipient`.
-        {
-            NotePtr globalSell = state.globalSell();
-            (IERC20 globalSellToken, uint256 globalSellAmount) = (globalSell.token(), globalSell.amount());
-            _checkRecipient(
-                msg.sender, recipient, _recipientCheckNeedsToken() ? state.buy().token() : IERC20(address(0))
-            );
-            uint256 globalBuyAmount =
-                Take.take(state, notes, uint32(IPoolManager.take.selector), recipient, minBuyAmount);
-            if (feeOnTransfer) {
-                // We've already transferred the sell token to the pool manager and
-                // `settle`'d. `globalSellAmount` is the verbatim credit in that token stored by the
-                // pool manager. We only need to handle the case of incomplete filling.
-                if (globalSellAmount != 0) {
-                    address refundRecipient = payer == address(this) ? address(this) : _msgSender();
-                    _checkRecipient(msg.sender, refundRecipient, globalSellToken);
-                    Take._callSelector(
-                        uint32(IPoolManager.take.selector), globalSellToken, refundRecipient, globalSellAmount
-                    );
-                }
-            } else {
-                // While `notes` records a credit value, the pool manager actually records a debt
-                // for the global sell token. We recover the exact amount of that debt and then pay
-                // it.
-                // `globalSellAmount` is _usually_ zero, but if it isn't it represents a partial
-                // fill. This subtraction recovers the actual debt recorded in the pool manager.
-                uint256 debt;
-                unchecked {
-                    debt = state.globalSellAmount() - globalSellAmount;
-                }
-                if (debt == 0) {
-                    assembly ("memory-safe") {
-                        mstore(0x14, globalSellToken)
-                        mstore(0x00, 0xfb772a88000000000000000000000000) // selector for `ZeroSellAmount(address)` with `globalSellToken`'s padding
-                        revert(0x10, 0x24)
-                    }
-                }
-                if (Constants.isNative(globalSellToken)) {
-                    IPoolManager(msg.sender).unsafeSync(IERC20(address(0)));
-                    IPoolManager(msg.sender).unsafeSettle(debt);
-                } else {
-                    _pay(globalSellToken, payer, debt, permit, isForwarded, sig);
-                }
-            }
-
-            // return abi.encode(globalBuyAmount);
-            bytes memory returndata;
-            assembly ("memory-safe") {
-                returndata := mload(0x40)
-                mstore(returndata, 0x60)
-                mstore(add(0x20, returndata), 0x20)
-                mstore(add(0x40, returndata), 0x20)
-                mstore(add(0x60, returndata), globalBuyAmount)
-                mstore(0x40, add(0x80, returndata))
-            }
-            return returndata;
-        }
     }
 
     function _fallback(bytes calldata data) internal virtual override returns (bool success, bytes memory returndata) {

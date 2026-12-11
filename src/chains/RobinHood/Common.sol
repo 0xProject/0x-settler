@@ -10,7 +10,7 @@ import {FastLogic} from "../../utils/FastLogic.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
 import {BalancerV3, IBalancerV3Vault} from "../../core/BalancerV3.sol";
-import {EkuboV3} from "../../core/EkuboV3.sol";
+import {CORE, EkuboV3} from "../../core/EkuboV3.sol";
 import {Hanji} from "../../core/Hanji.sol";
 import {Bebop} from "../../core/Bebop.sol";
 import {Deepstate} from "../../core/Deepstate.sol";
@@ -235,6 +235,65 @@ abstract contract RobinHoodMixin is
             // This explicit return reduces deployed size
             return (factory, initHash, callbackSelector);
         }
+    }
+
+    function _pancakeInfinityHandler()
+        internal
+        pure
+        override
+        returns (function(bytes calldata) internal returns (bytes memory))
+    {
+        return _flashSwapCallback;
+    }
+
+    function _ekuboV3Handler()
+        internal
+        pure
+        override
+        returns (function(bytes calldata) internal returns (bytes memory))
+    {
+        return _flashSwapCallback;
+    }
+
+    function _uniswapV4Handler()
+        internal
+        pure
+        override
+        returns (function(bytes calldata) internal returns (bytes memory))
+    {
+        return _flashSwapCallback;
+    }
+
+    function _balancerV3Handler()
+        internal
+        pure
+        override
+        returns (function(bytes calldata) internal returns (bytes memory))
+    {
+        return _flashSwapCallback;
+    }
+
+    function _flashSwapCallback(bytes calldata data) private returns (bytes memory) {
+        // The fallback has already checked the vault and selector. Using one handler here
+        // keeps the compiler from generating a copy of the settlement code for every venue.
+        FlashVenue memory venue;
+        if (msg.sender == address(_balancerV3Vault())) {
+            data = _msgData();
+            venue = _balancerV3Venue();
+        } else if (msg.sender == address(CORE)) {
+            assembly ("memory-safe") {
+                data.length := calldataload(add(0x40, data.offset))
+                data.offset := add(0x60, data.offset)
+            }
+            venue = _ekuboV3Venue();
+        } else {
+            assembly ("memory-safe") {
+                data.length := calldataload(add(0x20, data.offset))
+                data.offset := add(0x40, data.offset)
+            }
+            venue = msg.sender == address(uniswapV4RobinhoodPoolManager) ? _uniswapV4Venue() : _pancakeInfinityVenue();
+        }
+        return _flashAccountingCallback(data, venue);
     }
 
     function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {

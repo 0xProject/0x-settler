@@ -89,6 +89,50 @@ abstract contract BaseMixin is
         return 8453;
     }
 
+    function _pancakeInfinityHandler()
+        internal
+        pure
+        override
+        returns (function(bytes calldata) internal returns (bytes memory))
+    {
+        return _flashSwapCallback;
+    }
+
+    function _uniswapV4Handler()
+        internal
+        pure
+        override
+        returns (function(bytes calldata) internal returns (bytes memory))
+    {
+        return _flashSwapCallback;
+    }
+
+    function _balancerV3Handler()
+        internal
+        pure
+        override
+        returns (function(bytes calldata) internal returns (bytes memory))
+    {
+        return _flashSwapCallback;
+    }
+
+    function _flashSwapCallback(bytes calldata data) private returns (bytes memory) {
+        // The fallback has already checked the vault and selector. Using one handler here
+        // keeps the compiler from generating a copy of the settlement code for every venue.
+        FlashVenue memory venue;
+        if (msg.sender == address(_balancerV3Vault())) {
+            data = _msgData();
+            venue = _balancerV3Venue();
+        } else {
+            assembly ("memory-safe") {
+                data.length := calldataload(add(0x20, data.offset))
+                data.offset := add(0x40, data.offset)
+            }
+            venue = msg.sender == address(uniswapV4BasePoolManager) ? _uniswapV4Venue() : _pancakeInfinityVenue();
+        }
+        return _flashAccountingCallback(data, venue);
+    }
+
     function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
         return frontierVault;
     }

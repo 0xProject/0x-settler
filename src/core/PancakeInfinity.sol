@@ -3,16 +3,15 @@ pragma solidity ^0.8.25;
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
-import {SafeTransferLib} from "../vendor/SafeTransferLib.sol";
-import {SettlerSwapAbstract} from "../SettlerAbstract.sol";
+import {FlashAccountingCallback} from "./FlashAccountingCallback.sol";
 
 import {UnsafeMath} from "../utils/UnsafeMath.sol";
 import {Panic} from "../utils/Panic.sol";
 import {Ternary} from "../utils/Ternary.sol";
-import {ZeroSellAmount, UnknownPoolManagerId, revertUnknownPoolManagerId} from "./SettlerErrors.sol";
+import {revertUnknownPoolManagerId} from "./SettlerErrors.sol";
 import "./Constants.sol" as Constants;
 
-import {CreditDebt, Encoder, NotePtr, NotesLib, State, Decoder, Take} from "./FlashAccountingCommon.sol";
+import {CreditDebt, Encoder, NotePtr, NotesLib, State, Decoder} from "./FlashAccountingCommon.sol";
 import {BalanceDelta} from "./UniswapV4Types.sol";
 
 interface IPancakeInfinityVault {
@@ -190,13 +189,11 @@ library UnsafePancakeInfinityBinPoolManager {
     }
 }
 
-abstract contract PancakeInfinity is SettlerSwapAbstract {
+abstract contract PancakeInfinity is FlashAccountingCallback {
     using UnsafeMath for uint256;
     using UnsafeMath for int256;
     using Ternary for bool;
     using CreditDebt for int256;
-    using SafeTransferLib for IERC20;
-    using NotesLib for NotesLib.Note[];
     using UnsafePancakeInfinityVault for IPancakeInfinityVault;
     using UnsafePancakeInfinityPoolManager for IPancakeInfinityCLPoolManager;
     using UnsafePancakeInfinityBinPoolManager for IPancakeInfinityBinPoolManager;
@@ -283,13 +280,11 @@ abstract contract PancakeInfinity is SettlerSwapAbstract {
             mstore8(forkIdPtr, forkId)
         }
         bytes memory encodedBuyAmount = _setOperatorAndCall(
-            vault, data, uint32(IPancakeInfinityLockCallback.lockAcquired.selector), _pancakeInfinityCallback
+            vault, data, uint32(IPancakeInfinityLockCallback.lockAcquired.selector), _pancakeInfinityHandler()
         );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
-            // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `lockAcquired` and that `lockAcquired` encoded the buy amount
-            // correctly.
+            // The vault returns the bytes from our callback unchanged, including the encoded buy amount.
             buyAmount := mload(add(0x60, encodedBuyAmount))
         }
     }
@@ -324,13 +319,11 @@ abstract contract PancakeInfinity is SettlerSwapAbstract {
             mstore8(forkIdPtr, forkId)
         }
         bytes memory encodedBuyAmount = _setOperatorAndCall(
-            vault, data, uint32(IPancakeInfinityLockCallback.lockAcquired.selector), _pancakeInfinityCallback
+            vault, data, uint32(IPancakeInfinityLockCallback.lockAcquired.selector), _pancakeInfinityHandler()
         );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
-            // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `lockAcquired` and that `lockAcquired` encoded the buy amount
-            // correctly.
+            // The vault returns the bytes from our callback unchanged, including the encoded buy amount.
             buyAmount := mload(add(0x60, encodedBuyAmount))
         }
     }
@@ -344,16 +337,17 @@ abstract contract PancakeInfinity is SettlerSwapAbstract {
         bytes calldata sig
     ) private returns (uint256) {
         IPancakeInfinityVault(msg.sender).unsafeSync(sellToken);
-        if (payer == address(this)) {
-            _checkRecipient(address(this), msg.sender, sellToken);
-            sellToken.safeTransfer(msg.sender, sellAmount);
-        } else {
-            // assert(payer == address(0));
-            ISignatureTransfer.SignatureTransferDetails memory transferDetails =
-                ISignatureTransfer.SignatureTransferDetails({to: msg.sender, requestedAmount: sellAmount});
-            _transferFrom(permit, transferDetails, sig, isForwarded);
-        }
+        _payFlashToken(sellToken, payer, sellAmount, permit, isForwarded, sig);
         return IPancakeInfinityVault(msg.sender).unsafeSettle();
+    }
+
+    function _pancakeInfinityHandler()
+        internal
+        pure
+        virtual
+        returns (function(bytes calldata) internal returns (bytes memory))
+    {
+        return _pancakeInfinityCallback;
     }
 
     function _pancakeInfinityCallback(bytes calldata data) private returns (bytes memory) {
@@ -363,7 +357,7 @@ abstract contract PancakeInfinity is SettlerSwapAbstract {
             data.length := calldataload(add(0x20, data.offset))
             data.offset := add(0x40, data.offset)
         }
-        return lockAcquired(data);
+        return _flashAccountingCallback(data, _pancakeInfinityVenue());
     }
 
     function _pancakeInfinitySettleDelta(State state, BalanceDelta delta, bool zeroForOne) private pure {
@@ -398,45 +392,11 @@ abstract contract PancakeInfinity is SettlerSwapAbstract {
 
     uint256 private constant _ADDRESS_MASK = 0x00ffffffffffffffffffffffffffffffffffffffff;
 
-    function lockAcquired(bytes calldata data) private returns (bytes memory) {
-        address recipient;
-        uint256 minBuyAmount;
-        uint256 hashMul;
-        uint256 hashMod;
-        bool feeOnTransfer;
-        address payer;
-        (data, recipient, minBuyAmount, hashMul, hashMod, feeOnTransfer, payer) = Decoder.decodeHeader(data);
+    function _pancakeInfinityVenue() internal pure returns (FlashVenue memory) {
+        return FlashVenue(uint32(IPancakeInfinityVault.take.selector), _pancakeInfinitySwaps, _pancakeInfinityPay);
+    }
 
-        // Set up `state` and `notes`. The other values are ancillary and might be used when we need
-        // to settle global sell token debt at the end of swapping.
-        (
-            bytes calldata newData,
-            State state,
-            NotesLib.Note[] memory notes,
-            ISignatureTransfer.PermitTransferFrom calldata permit,
-            bool isForwarded,
-            bytes calldata sig
-        ) = Decoder.initialize(data, hashMul, hashMod, payer);
-        {
-            NotePtr globalSell = state.globalSell();
-            if (payer != address(this)) {
-                globalSell.setAmount(
-                    _permitToSellAmountCalldata(
-                        address(0) /* sentinel for `_msgSender()` */,
-                        permit
-                    )
-                );
-            }
-            if (feeOnTransfer) {
-                globalSell.setAmount(
-                    _pancakeInfinityPay(globalSell.token(), payer, globalSell.amount(), permit, isForwarded, sig)
-                );
-            }
-            state.setGlobalSellAmount(globalSell.amount());
-        }
-        state.checkZeroSellAmount();
-        data = newData;
-
+    function _pancakeInfinitySwaps(bytes calldata data, State state, NotesLib.Note[] memory notes) private {
         // the fork ID precedes the fills
         uint8 forkId;
         assembly ("memory-safe") {
@@ -576,60 +536,5 @@ abstract contract PancakeInfinity is SettlerSwapAbstract {
         // `data` has been consumed. All that remains is to settle out the net result of all the
         // swaps. Any credit in any token other than `state.buy.token` will be swept to
         // Settler. `state.buy.token` will be sent to `recipient`.
-        {
-            NotePtr globalSell = state.globalSell();
-            (IERC20 globalSellToken, uint256 globalSellAmount) = (globalSell.token(), globalSell.amount());
-            _checkRecipient(
-                msg.sender, recipient, _recipientCheckNeedsToken() ? state.buy().token() : IERC20(address(0))
-            );
-            uint256 globalBuyAmount =
-                Take.take(state, notes, uint32(IPancakeInfinityVault.take.selector), recipient, minBuyAmount);
-            if (feeOnTransfer) {
-                // We've already transferred the sell token to the vault and
-                // `settle`'d. `globalSellAmount` is the verbatim credit in that token stored by the
-                // vault. We only need to handle the case of incomplete filling.
-                if (globalSellAmount != 0) {
-                    address refundRecipient = payer == address(this) ? address(this) : _msgSender();
-                    _checkRecipient(msg.sender, refundRecipient, globalSellToken);
-                    Take._callSelector(
-                        uint32(IPancakeInfinityVault.take.selector), globalSellToken, refundRecipient, globalSellAmount
-                    );
-                }
-            } else {
-                // While `notes` records a credit value, the vault actually records a debt for the
-                // global sell token. We recover the exact amount of that debt and then pay it.
-                // `globalSellAmount` is _usually_ zero, but if it isn't it represents a partial
-                // fill. This subtraction recovers the actual debt recorded in the vault.
-                uint256 debt;
-                unchecked {
-                    debt = state.globalSellAmount() - globalSellAmount;
-                }
-                if (debt == 0) {
-                    assembly ("memory-safe") {
-                        mstore(0x14, globalSellToken)
-                        mstore(0x00, 0xfb772a88000000000000000000000000) // selector for `ZeroSellAmount(address)` with `globalSellToken`'s padding
-                        revert(0x10, 0x24)
-                    }
-                }
-                if (Constants.isNative(globalSellToken)) {
-                    IPancakeInfinityVault(msg.sender).unsafeSync(IERC20(address(0)));
-                    IPancakeInfinityVault(msg.sender).unsafeSettle(debt);
-                } else {
-                    _pancakeInfinityPay(globalSellToken, payer, debt, permit, isForwarded, sig);
-                }
-            }
-
-            // return abi.encode(globalBuyAmount);
-            bytes memory returndata;
-            assembly ("memory-safe") {
-                returndata := mload(0x40)
-                mstore(returndata, 0x60)
-                mstore(add(0x20, returndata), 0x20)
-                mstore(add(0x40, returndata), 0x20)
-                mstore(add(0x60, returndata), globalBuyAmount)
-                mstore(0x40, add(0x80, returndata))
-            }
-            return returndata;
-        }
     }
 }
