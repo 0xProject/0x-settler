@@ -303,22 +303,7 @@ abstract contract BalancerV3 is FlashAccountingCallback, FreeMemory {
             amountOutMin,
             0
         );
-        // If, for some insane reason, the first 4 bytes of `recipient` alias the selector for the
-        // only mutative function of Settler (`execute` or `executeMetaTxn`, as appropriate), then
-        // this call will revert. We will encounter a revert in the nested call to
-        // `execute`/`executeMetaTxn` because Settler is reentrancy-locked (this revert is
-        // bubbled). If, instead, it aliases a non-mutative function of Settler, we would encounter
-        // a revert inside `TransientStorage.checkSpentOperatorAndCallback` because the transient
-        // storage slot was not zeroed. This would happen by accident with negligible probability,
-        // and is merely annoying if it does happen.
-        bytes memory encodedBuyAmount = _setOperatorAndCall(
-            address(_balancerV3Vault()), data, uint32(uint256(uint160(recipient)) >> 128), _balancerV3Handler()
-        );
-        // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
-        assembly ("memory-safe") {
-            // The vault returns the bytes from our callback unchanged, including the encoded buy amount.
-            buyAmount := mload(add(0x60, encodedBuyAmount))
-        }
+        return _unlockBalancerV3(recipient, data);
     }
 
     function sellToBalancerV3VIP(
@@ -344,8 +329,13 @@ abstract contract BalancerV3 is FlashAccountingCallback, FreeMemory {
             amountOutMin,
             0
         );
-        // See comment in `sellToBalancerV3` about why `recipient` aliasing a valid selector is
-        // ultimately harmless.
+        return _unlockBalancerV3(recipient, data);
+    }
+
+    function _unlockBalancerV3(address recipient, bytes memory data) internal returns (uint256 buyAmount) {
+        // The vault echoes the payload. Its first four bytes are the start of the recipient address.
+        // If they match a Settler entry point, reentry fails or the expected callback remains unspent
+        // and the outer call reverts.
         bytes memory encodedBuyAmount = _setOperatorAndCall(
             address(_balancerV3Vault()), data, uint32(uint256(uint160(recipient)) >> 128), _balancerV3Handler()
         );

@@ -225,14 +225,7 @@ abstract contract EkuboV3 is FlashAccountingCallback {
             amountOutMin,
             0
         );
-        bytes memory encodedBuyAmount = _setOperatorAndCall(
-            address(CORE), data, uint32(IEkuboCallbacks.locked_6416899205.selector), _ekuboV3Handler()
-        );
-        // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
-        assembly ("memory-safe") {
-            // The core returns the bytes from our callback unchanged, including the encoded buy amount.
-            buyAmount := mload(add(0x60, encodedBuyAmount))
-        }
+        return _lockEkuboV3(data);
     }
 
     function sellToEkuboV3VIP(
@@ -258,6 +251,10 @@ abstract contract EkuboV3 is FlashAccountingCallback {
             amountOutMin,
             0
         );
+        return _lockEkuboV3(data);
+    }
+
+    function _lockEkuboV3(bytes memory data) internal returns (uint256 buyAmount) {
         bytes memory encodedBuyAmount = _setOperatorAndCall(
             address(CORE), data, uint32(IEkuboCallbacks.locked_6416899205.selector), _ekuboV3Handler()
         );

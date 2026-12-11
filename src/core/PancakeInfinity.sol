@@ -274,19 +274,7 @@ abstract contract PancakeInfinity is FlashAccountingCallback {
             amountOutMin,
             _FORK_ID_LENGTH
         );
-        (address vault,,) = _pancakeInfinityForkInfo(forkId);
-        uint256 forkIdPtr = Encoder.extraData(data);
-        assembly ("memory-safe") {
-            mstore8(forkIdPtr, forkId)
-        }
-        bytes memory encodedBuyAmount = _setOperatorAndCall(
-            vault, data, uint32(IPancakeInfinityLockCallback.lockAcquired.selector), _pancakeInfinityHandler()
-        );
-        // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
-        assembly ("memory-safe") {
-            // The vault returns the bytes from our callback unchanged, including the encoded buy amount.
-            buyAmount := mload(add(0x60, encodedBuyAmount))
-        }
+        return _lockPancakeInfinity(forkId, data, Encoder.extraData(data));
     }
 
     function sellToPancakeInfinityVIP(
@@ -313,8 +301,14 @@ abstract contract PancakeInfinity is FlashAccountingCallback {
             amountOutMin,
             _FORK_ID_LENGTH
         );
+        return _lockPancakeInfinity(forkId, data, Encoder.extraDataVIP(data));
+    }
+
+    function _lockPancakeInfinity(uint8 forkId, bytes memory data, uint256 forkIdPtr)
+        internal
+        returns (uint256 buyAmount)
+    {
         (address vault,,) = _pancakeInfinityForkInfo(forkId);
-        uint256 forkIdPtr = Encoder.extraDataVIP(data);
         assembly ("memory-safe") {
             mstore8(forkIdPtr, forkId)
         }

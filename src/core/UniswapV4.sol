@@ -90,14 +90,7 @@ abstract contract UniswapV4 is FlashAccountingCallback {
             amountOutMin,
             0
         );
-        bytes memory encodedBuyAmount = _setOperatorAndCall(
-            address(_uniV4ForkInfo(forkId)), data, uint32(IUnlockCallback.unlockCallback.selector), _uniswapV4Handler()
-        );
-        // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
-        assembly ("memory-safe") {
-            // The vault returns the bytes from our callback unchanged, including the encoded buy amount.
-            buyAmount := mload(add(0x60, encodedBuyAmount))
-        }
+        return _unlockUniswapV4(forkId, data);
     }
 
     function sellToUniswapV4VIP(
@@ -124,6 +117,10 @@ abstract contract UniswapV4 is FlashAccountingCallback {
             amountOutMin,
             0
         );
+        return _unlockUniswapV4(forkId, data);
+    }
+
+    function _unlockUniswapV4(uint8 forkId, bytes memory data) internal returns (uint256 buyAmount) {
         bytes memory encodedBuyAmount = _setOperatorAndCall(
             address(_uniV4ForkInfo(forkId)), data, uint32(IUnlockCallback.unlockCallback.selector), _uniswapV4Handler()
         );

@@ -22,6 +22,8 @@
 
 * Add `BALANCERV3`, `BALANCERV3_VIP`, and `METATXN_BALANCERV3_VIP` for the
   Bush vault (`0xB055000fbE3cc9bDE7742C583a86cc6283E3fF85`) on RobinHood
+* Copy fill instructions and permit signatures directly from calldata for the
+  BalancerV3, EkuboV3, UniswapV4, and Pancake Infinity actions on RobinHood
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645

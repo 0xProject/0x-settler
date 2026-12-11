@@ -4,8 +4,6 @@ pragma solidity =0.8.34;
 import {RobinHoodCommon} from "./Common.sol";
 import {Settler} from "../../Settler.sol";
 
-import {IERC20} from "@forge-std/interfaces/IERC20.sol";
-import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
 import {ISettlerActions} from "../../ISettlerActions.sol";
 
 import {FastLogic} from "../../utils/FastLogic.sol";
@@ -26,48 +24,10 @@ contract RobinHoodSettler is Settler, RobinHoodCommon {
             return true;
         } else if ((action == uint32(ISettlerActions.UNISWAPV4_VIP.selector))
             .or(action == uint32(ISettlerActions.PANCAKE_INFINITY_VIP.selector))) {
-            (
-                address recipient,
-                ISignatureTransfer.PermitTransferFrom memory permit,
-                uint8 forkId,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                bytes memory fills,
-                bytes memory sig,
-                uint256 amountOutMin
-            ) = abi.decode(
-                data,
-                (address, ISignatureTransfer.PermitTransferFrom, uint8, bool, uint256, uint256, bytes, bytes, uint256)
-            );
-
-            if (action == uint32(ISettlerActions.UNISWAPV4_VIP.selector)) {
-                sellToUniswapV4VIP(recipient, forkId, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
-            } else { // if (action == uint32(ISettlerActions.PANCAKE_INFINITY_VIP.selector))
-                sellToPancakeInfinityVIP(
-                    recipient, forkId, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin
-                );
-            }
+            _swapUniswapV4OrPancakeInfinityVIP(action == uint32(ISettlerActions.UNISWAPV4_VIP.selector), data, data[:0]);
         } else if ((action == uint32(ISettlerActions.BALANCERV3_VIP.selector))
             .or(action == uint32(ISettlerActions.EKUBOV3_VIP.selector))) {
-            (
-                address recipient,
-                ISignatureTransfer.PermitTransferFrom memory permit,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                bytes memory fills,
-                bytes memory sig,
-                uint256 amountOutMin
-            ) = abi.decode(
-                data, (address, ISignatureTransfer.PermitTransferFrom, bool, uint256, uint256, bytes, bytes, uint256)
-            );
-
-            if (action == uint32(ISettlerActions.BALANCERV3_VIP.selector)) {
-                sellToBalancerV3VIP(recipient, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
-            } else {
-                sellToEkuboV3VIP(recipient, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
-            }
+            _swapBalancerV3OrEkuboVIP(action == uint32(ISettlerActions.BALANCERV3_VIP.selector), data, data[:0]);
         } else {
             return false;
         }
