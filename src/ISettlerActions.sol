@@ -89,7 +89,7 @@ interface ISettlerActions {
         uint256 amountOutMin
     ) external;
 
-    function FRONTIER(
+    function BALANCERV3(
         address recipient,
         address sellToken,
         uint256 ppm,
@@ -99,7 +99,7 @@ interface ISettlerActions {
         bytes memory fills,
         uint256 amountOutMin
     ) external;
-    function FRONTIER_VIP(
+    function BALANCERV3_VIP(
         address recipient,
         ISignatureTransfer.PermitTransferFrom memory permit,
         bool feeOnTransfer,
@@ -109,7 +109,7 @@ interface ISettlerActions {
         bytes memory sig,
         uint256 amountOutMin
     ) external;
-    function METATXN_FRONTIER_VIP(
+    function METATXN_BALANCERV3_VIP(
         address recipient,
         ISignatureTransfer.PermitTransferFrom memory permit,
         bool feeOnTransfer,

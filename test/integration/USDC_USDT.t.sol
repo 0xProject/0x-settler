@@ -5,7 +5,7 @@ import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {IERC4626} from "@forge-std/interfaces/IERC4626.sol";
 import {ICurveV2Pool} from "./vendor/ICurveV2Pool.sol";
 
-import {FrontierTest} from "./Frontier.t.sol";
+import {BalancerV3Test} from "./BalancerV3.t.sol";
 import {EkuboV2Test} from "./EkuboV2.t.sol";
 import {EkuboV3Test} from "./EkuboV3.t.sol";
 import {SettlerPairTest} from "./SettlerPairTest.t.sol";
@@ -13,13 +13,13 @@ import {SettlerPairTest} from "./SettlerPairTest.t.sol";
 // Solidity inheritance is stupid
 import {AllowanceHolderPairTest} from "./AllowanceHolderPairTest.t.sol";
 
-contract USDCUSDTTest is SettlerPairTest, FrontierTest, EkuboV2Test, EkuboV3Test {
-    function setUp() public override(SettlerPairTest, FrontierTest, EkuboV2Test, EkuboV3Test) {
+contract USDCUSDTTest is SettlerPairTest, BalancerV3Test, EkuboV2Test, EkuboV3Test {
+    function setUp() public override(SettlerPairTest, BalancerV3Test, EkuboV2Test, EkuboV3Test) {
         super.setUp();
         deal(address(toToken()), FROM, amount());
     }
 
-    function frontierPool() internal pure override returns (address) {
+    function balancerV3Pool() internal pure override returns (address) {
         // Aave V4 boosted USDC/USDT
         return 0x19C725761212Db04235B929909530b1AE9e23f69;
     }

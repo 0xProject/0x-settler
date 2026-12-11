@@ -12,7 +12,7 @@ import {MaverickV2, IMaverickV2Pool} from "../../core/MaverickV2.sol";
 import {DodoV2, IDodoV2} from "../../core/DodoV2.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
-import {Frontier} from "../../core/Frontier.sol";
+import {BalancerV3, IBalancerV3Vault, frontierVault} from "../../core/BalancerV3.sol";
 import {EkuboV2} from "../../core/EkuboV2.sol";
 import {EkuboV3} from "../../core/EkuboV3.sol";
 import {Bebop} from "../../core/Bebop.sol";
@@ -55,7 +55,7 @@ abstract contract MainnetMixin is
     //CurveTricrypto,
     DodoV2,
     UniswapV4,
-    Frontier,
+    BalancerV3,
     EkuboV2,
     EkuboV3,
     Bebop
@@ -68,6 +68,10 @@ abstract contract MainnetMixin is
 
     function _chainId() internal pure override returns (uint256) {
         return 1;
+    }
+
+    function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
+        return frontierVault;
     }
 
     function _disableVelodrome() internal pure virtual override returns (bool) {
@@ -97,7 +101,7 @@ abstract contract MainnetMixin is
             ) = abi.decode(data, (address, IERC20, uint256, uint8, bool, uint256, uint256, bytes, uint256));
 
             sellToUniswapV4(recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
-        } else if ((action == uint32(ISettlerActions.FRONTIER.selector))
+        } else if ((action == uint32(ISettlerActions.BALANCERV3.selector))
                 .or(action == uint32(ISettlerActions.EKUBO.selector))
                 .or(action == uint32(ISettlerActions.EKUBOV3.selector))) {
             (
@@ -111,8 +115,8 @@ abstract contract MainnetMixin is
                 uint256 amountOutMin
             ) = abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, bytes, uint256));
 
-            if (action == uint32(ISettlerActions.FRONTIER.selector)) {
-                sellToFrontier(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
+            if (action == uint32(ISettlerActions.BALANCERV3.selector)) {
+                sellToBalancerV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
             } else if (action == uint32(ISettlerActions.EKUBO.selector)) {
                 sellToEkuboV2(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
             } else { // if (action == uint32(ISettlerActions.EKUBOV3.selector))

@@ -48,7 +48,8 @@ contract RobinHoodSettler is Settler, RobinHoodCommon {
                     recipient, forkId, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin
                 );
             }
-        } else if (action == uint32(ISettlerActions.EKUBOV3_VIP.selector)) {
+        } else if ((action == uint32(ISettlerActions.BALANCERV3_VIP.selector))
+            .or(action == uint32(ISettlerActions.EKUBOV3_VIP.selector))) {
             (
                 address recipient,
                 ISignatureTransfer.PermitTransferFrom memory permit,
@@ -62,7 +63,11 @@ contract RobinHoodSettler is Settler, RobinHoodCommon {
                 data, (address, ISignatureTransfer.PermitTransferFrom, bool, uint256, uint256, bytes, bytes, uint256)
             );
 
-            sellToEkuboV3VIP(recipient, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
+            if (action == uint32(ISettlerActions.BALANCERV3_VIP.selector)) {
+                sellToBalancerV3VIP(recipient, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
+            } else {
+                sellToEkuboV3VIP(recipient, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
+            }
         } else {
             return false;
         }

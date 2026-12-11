@@ -12,21 +12,21 @@ import {Settler} from "src/Settler.sol";
 import {ISettlerActions} from "src/ISettlerActions.sol";
 import {IAllowanceHolder} from "src/allowanceholder/IAllowanceHolder.sol";
 
-import {VAULT} from "src/core/Frontier.sol";
+import {frontierVault} from "src/core/BalancerV3.sol";
 import {NotesLib} from "src/core/FlashAccountingCommon.sol";
 import {UnsafeMath} from "src/utils/UnsafeMath.sol";
 
 import {SettlerMetaTxnPairTest} from "./SettlerMetaTxnPairTest.t.sol";
 import {AllowanceHolderPairTest} from "./AllowanceHolderPairTest.t.sol";
 
-abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTest {
+abstract contract BalancerV3Test is SettlerMetaTxnPairTest, AllowanceHolderPairTest {
     using UnsafeMath for uint256;
 
-    function frontierPool() internal view virtual returns (address) {
+    function balancerV3Pool() internal view virtual returns (address) {
         return address(0);
     }
 
-    function frontierBlockNumber() internal view virtual returns (uint256) {
+    function balancerV3BlockNumber() internal view virtual returns (uint256) {
         return 26606070;
     }
 
@@ -38,7 +38,7 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         return IERC4626(address(0));
     }
 
-    function frontierPerfectHash() internal view virtual returns (uint256 hashMod, uint256 hashMul) {
+    function balancerPerfectHash() internal view virtual returns (uint256 hashMod, uint256 hashMul) {
         for (hashMod = NotesLib.MAX_TOKENS + 1;; hashMod = hashMod.unsafeInc()) {
             for (hashMul = hashMod >> 1; hashMul < hashMod + (hashMod >> 1); hashMul = hashMul.unsafeInc()) {
                 if (
@@ -82,16 +82,16 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         }
     }
 
-    function _setFrontierLabels() private setFrontierBlock {
-        vm.label(address(VAULT), "Frontier vault");
-        vm.label(frontierPool(), string.concat("Frontier pool: ", fromToken().symbol(), "/", toToken().symbol()));
+    function _setBalancerV3Labels() private setBalancerV3Block {
+        vm.label(address(frontierVault), "Frontier vault");
+        vm.label(balancerV3Pool(), string.concat("Frontier pool: ", fromToken().symbol(), "/", toToken().symbol()));
         vm.label(address(fromTokenWrapped()), fromTokenWrapped().symbol());
         vm.label(address(toTokenWrapped()), toTokenWrapped().symbol());
     }
 
     function setUp() public virtual override(SettlerMetaTxnPairTest, AllowanceHolderPairTest) {
         super.setUp();
-        if (frontierPool() != address(0)) {
+        if (balancerV3Pool() != address(0)) {
             vm.makePersistent(address(PERMIT2));
             vm.makePersistent(address(allowanceHolder));
             vm.makePersistent(address(settler));
@@ -100,13 +100,13 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
             vm.makePersistent(address(toToken()));
             vm.makePersistent(address(fromTokenWrapped()));
             vm.makePersistent(address(toTokenWrapped()));
-            _setFrontierLabels();
+            _setBalancerV3Labels();
         }
     }
 
-    modifier setFrontierBlock() {
+    modifier setBalancerV3Block() {
         uint256 blockNumber = vm.getBlockNumber();
-        vm.rollFork(frontierBlockNumber());
+        vm.rollFork(balancerV3BlockNumber());
         vm.setEvmVersion("osaka");
         _;
         vm.rollFork(blockNumber);
@@ -123,7 +123,7 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
             bytes3(uint24(1_000_000)),
             bytes1(uint8(2)),
             bytes20(uint160(address(toTokenWrapped()))),
-            bytes20(uint160(frontierPool())),
+            bytes20(uint160(balancerV3Pool())),
             bytes3(uint24(0)),
             // unwrap `toTokenWrapped()` to `toToken()`
             bytes3(uint24(2 ** 22 | 1_000_000)),
@@ -132,16 +132,16 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         );
     }
 
-    function testFrontier() public skipIf(frontierPool() == address(0)) setFrontierBlock {
+    function testBalancerV3() public skipIf(balancerV3Pool() == address(0)) setBalancerV3Block {
         (ISignatureTransfer.PermitTransferFrom memory permit, bytes memory sig) = _getDefaultFromPermit2();
 
-        (uint256 hashMul, uint256 hashMod) = frontierPerfectHash();
+        (uint256 hashMul, uint256 hashMod) = balancerPerfectHash();
         // Pass `feeOnTransfer = true` to pre-settle `fromToken` before the ERC4626 buffer wrap,
         // since the Vault's underlying USDC balance is smaller than `amount()` at this block.
         bytes[] memory actions = ActionDataBuilder.build(
             abi.encodeCall(ISettlerActions.TRANSFER_FROM, (address(settler), permit, sig)),
             abi.encodeCall(
-                ISettlerActions.FRONTIER, (FROM, address(fromToken()), 1_000_000, true, hashMul, hashMod, fills(), 0)
+                ISettlerActions.BALANCERV3, (FROM, address(fromToken()), 1_000_000, true, hashMul, hashMod, fills(), 0)
             )
         );
         ISettlerBase.AllowedSlippage memory allowedSlippage = ISettlerBase.AllowedSlippage({
@@ -152,7 +152,7 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         uint256 beforeBalanceTo = balanceOf(toToken(), FROM);
 
         vm.startPrank(FROM, FROM);
-        snapStartName("settler_frontier");
+        snapStartName("settler_balancerV3");
         _settler.execute(allowedSlippage, actions, bytes32(0));
         snapEnd();
         vm.stopPrank();
@@ -163,12 +163,12 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         assertEq(afterBalanceFrom + amount(), beforeBalanceFrom);
     }
 
-    function testFrontierVIP() public skipIf(frontierPool() == address(0)) setFrontierBlock {
+    function testBalancerV3VIP() public skipIf(balancerV3Pool() == address(0)) setBalancerV3Block {
         (ISignatureTransfer.PermitTransferFrom memory permit, bytes memory sig) = _getDefaultFromPermit2();
 
-        (uint256 hashMul, uint256 hashMod) = frontierPerfectHash();
+        (uint256 hashMul, uint256 hashMod) = balancerPerfectHash();
         bytes[] memory actions = ActionDataBuilder.build(
-            abi.encodeCall(ISettlerActions.FRONTIER_VIP, (FROM, permit, true, hashMul, hashMod, fills(), sig, 0))
+            abi.encodeCall(ISettlerActions.BALANCERV3_VIP, (FROM, permit, true, hashMul, hashMod, fills(), sig, 0))
         );
         ISettlerBase.AllowedSlippage memory allowedSlippage = ISettlerBase.AllowedSlippage({
             recipient: payable(address(0)), buyToken: IERC20(address(0)), minAmountOut: 0
@@ -178,7 +178,7 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         uint256 beforeBalanceTo = balanceOf(toToken(), FROM);
 
         vm.startPrank(FROM, FROM);
-        snapStartName("settler_frontierVIP");
+        snapStartName("settler_balancerV3VIP");
         _settler.execute(allowedSlippage, actions, bytes32(0));
         snapEnd();
         vm.stopPrank();
@@ -189,7 +189,7 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         assertEq(afterBalanceFrom + amount(), beforeBalanceFrom);
     }
 
-    function testFrontierVIPAllowanceHolder() public skipIf(frontierPool() == address(0)) setFrontierBlock {
+    function testBalancerV3VIPAllowanceHolder() public skipIf(balancerV3Pool() == address(0)) setBalancerV3Block {
         ISignatureTransfer.PermitTransferFrom memory permit = defaultERC20PermitTransfer(
             address(fromToken()),
             amount(),
@@ -197,9 +197,9 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         );
         bytes memory sig = new bytes(0);
 
-        (uint256 hashMul, uint256 hashMod) = frontierPerfectHash();
+        (uint256 hashMul, uint256 hashMod) = balancerPerfectHash();
         bytes[] memory actions = ActionDataBuilder.build(
-            abi.encodeCall(ISettlerActions.FRONTIER_VIP, (FROM, permit, true, hashMul, hashMod, fills(), sig, 0))
+            abi.encodeCall(ISettlerActions.BALANCERV3_VIP, (FROM, permit, true, hashMul, hashMod, fills(), sig, 0))
         );
         ISettlerBase.AllowedSlippage memory allowedSlippage = ISettlerBase.AllowedSlippage({
             recipient: payable(address(0)), buyToken: IERC20(address(0)), minAmountOut: 0
@@ -214,7 +214,7 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         uint256 beforeBalanceTo = balanceOf(toToken(), FROM);
 
         vm.startPrank(FROM, FROM);
-        snapStartName("allowanceHolder_frontierVIP");
+        snapStartName("allowanceHolder_balancerV3VIP");
         _allowanceHolder.exec(address(_settler), address(_fromToken), _amount, payable(address(_settler)), ahData);
         snapEnd();
         vm.stopPrank();
@@ -225,13 +225,13 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         assertEq(afterBalanceFrom + amount(), beforeBalanceFrom);
     }
 
-    function testFrontierMetaTxn() public skipIf(frontierPool() == address(0)) setFrontierBlock {
+    function testBalancerV3MetaTxn() public skipIf(balancerV3Pool() == address(0)) setBalancerV3Block {
         ISignatureTransfer.PermitTransferFrom memory permit =
             defaultERC20PermitTransfer(address(fromToken()), amount(), PERMIT2_FROM_NONCE);
 
-        (uint256 hashMul, uint256 hashMod) = frontierPerfectHash();
+        (uint256 hashMul, uint256 hashMod) = balancerPerfectHash();
         bytes[] memory actions = ActionDataBuilder.build(
-            abi.encodeCall(ISettlerActions.METATXN_FRONTIER_VIP, (FROM, permit, true, hashMul, hashMod, fills(), 0))
+            abi.encodeCall(ISettlerActions.METATXN_BALANCERV3_VIP, (FROM, permit, true, hashMul, hashMod, fills(), 0))
         );
         ISettlerBase.AllowedSlippage memory allowedSlippage = ISettlerBase.AllowedSlippage({
             recipient: payable(address(0)), buyToken: IERC20(address(0)), minAmountOut: 0 ether
@@ -260,7 +260,7 @@ abstract contract FrontierTest is SettlerMetaTxnPairTest, AllowanceHolderPairTes
         uint256 beforeBalanceTo = balanceOf(toToken(), FROM);
 
         vm.startPrank(address(this), address(this));
-        snapStartName("settler_metaTxn_frontier");
+        snapStartName("settler_metaTxn_balancerV3");
         _settlerMetaTxn.executeMetaTxn(allowedSlippage, actions, bytes32(0), FROM, sig);
         snapEnd();
         vm.stopPrank();

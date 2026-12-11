@@ -9,6 +9,7 @@ import {FreeMemory} from "../../utils/FreeMemory.sol";
 import {FastLogic} from "../../utils/FastLogic.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
+import {BalancerV3, IBalancerV3Vault} from "../../core/BalancerV3.sol";
 import {EkuboV3} from "../../core/EkuboV3.sol";
 import {Hanji} from "../../core/Hanji.sol";
 import {Bebop} from "../../core/Bebop.sol";
@@ -60,6 +61,7 @@ abstract contract RobinHoodMixin is
     FreeMemory,
     SettlerBase,
     UniswapV4,
+    BalancerV3,
     EkuboV3,
     Hanji,
     PancakeInfinity,
@@ -108,7 +110,8 @@ abstract contract RobinHoodMixin is
                     recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fills, amountOutMin
                 );
             }
-        } else if (action == uint32(ISettlerActions.EKUBOV3.selector)) {
+        } else if ((action == uint32(ISettlerActions.BALANCERV3.selector))
+            .or(action == uint32(ISettlerActions.EKUBOV3.selector))) {
             (
                 address recipient,
                 IERC20 sellToken,
@@ -120,7 +123,11 @@ abstract contract RobinHoodMixin is
                 uint256 amountOutMin
             ) = abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, bytes, uint256));
 
-            sellToEkuboV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
+            if (action == uint32(ISettlerActions.BALANCERV3.selector)) {
+                sellToBalancerV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
+            } else {
+                sellToEkuboV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
+            }
         } else if (action == uint32(ISettlerActions.HANJI.selector)) {
             (
                 IERC20 sellToken,
@@ -228,6 +235,10 @@ abstract contract RobinHoodMixin is
             // This explicit return reduces deployed size
             return (factory, initHash, callbackSelector);
         }
+    }
+
+    function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
+        return IBalancerV3Vault(0xB055000fbE3cc9bDE7742C583a86cc6283E3fF85);
     }
 
     function _fluxSwap() internal pure override returns (address) {

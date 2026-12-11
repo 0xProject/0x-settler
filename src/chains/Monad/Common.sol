@@ -6,7 +6,7 @@ import {Attest} from "../../core/Attest.sol";
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
-import {Frontier} from "../../core/Frontier.sol";
+import {BalancerV3, IBalancerV3Vault, frontierVault} from "../../core/BalancerV3.sol";
 import {Hanji} from "../../core/Hanji.sol";
 import {FreeMemory} from "../../utils/FreeMemory.sol";
 
@@ -34,13 +34,17 @@ import {uniswapV4MonadPoolManager, uniswapV4ForkId} from "../../core/univ4forks/
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 
-abstract contract MonadMixin is FreeMemory, SettlerBase, Frontier, UniswapV4, Hanji {
+abstract contract MonadMixin is FreeMemory, SettlerBase, BalancerV3, UniswapV4, Hanji {
     constructor() {
         assert(block.chainid == _chainId() || block.chainid == 31337);
     }
 
     function _chainId() internal pure override returns (uint256) {
         return 143;
+    }
+
+    function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
+        return frontierVault;
     }
 
     function _dispatch(uint256 i, uint256 action, bytes calldata data, AllowedSlippage memory slippage)
@@ -66,7 +70,7 @@ abstract contract MonadMixin is FreeMemory, SettlerBase, Frontier, UniswapV4, Ha
             ) = abi.decode(data, (address, IERC20, uint256, uint8, bool, uint256, uint256, bytes, uint256));
 
             sellToUniswapV4(recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
-        } else if (action == uint32(ISettlerActions.FRONTIER.selector)) {
+        } else if (action == uint32(ISettlerActions.BALANCERV3.selector)) {
             (
                 address recipient,
                 IERC20 sellToken,
@@ -78,7 +82,7 @@ abstract contract MonadMixin is FreeMemory, SettlerBase, Frontier, UniswapV4, Ha
                 uint256 amountOutMin
             ) = abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, bytes, uint256));
 
-            sellToFrontier(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
+            sellToBalancerV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
         } else if (action == uint32(ISettlerActions.HANJI.selector)) {
             (
                 IERC20 sellToken,

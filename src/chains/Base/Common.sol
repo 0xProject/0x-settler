@@ -9,7 +9,7 @@ import {DodoV2, IDodoV2} from "../../core/DodoV2.sol";
 import {MaverickV2, IMaverickV2Pool} from "../../core/MaverickV2.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
-import {Frontier} from "../../core/Frontier.sol";
+import {BalancerV3, IBalancerV3Vault, frontierVault} from "../../core/BalancerV3.sol";
 import {PancakeInfinity} from "../../core/PancakeInfinity.sol";
 import {
     pancakeInfinityVault,
@@ -73,7 +73,7 @@ abstract contract BaseMixin is
     MaverickV2,
     DodoV2,
     UniswapV4,
-    Frontier,
+    BalancerV3,
     PancakeInfinity,
     Bebop,
     Hanji,
@@ -87,6 +87,10 @@ abstract contract BaseMixin is
 
     function _chainId() internal pure override returns (uint256) {
         return 8453;
+    }
+
+    function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
+        return frontierVault;
     }
 
     function _fluxSwap() internal pure override returns (address) {
@@ -123,7 +127,7 @@ abstract contract BaseMixin is
                     recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fills, amountOutMin
                 );
             }
-        } else if (action == uint32(ISettlerActions.FRONTIER.selector)) {
+        } else if (action == uint32(ISettlerActions.BALANCERV3.selector)) {
             (
                 address recipient,
                 IERC20 sellToken,
@@ -135,7 +139,7 @@ abstract contract BaseMixin is
                 uint256 amountOutMin
             ) = abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, bytes, uint256));
 
-            sellToFrontier(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
+            sellToBalancerV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
         } else if (action == uint32(ISettlerActions.MAVERICKV2.selector)) {
             (
                 address recipient,
