@@ -6,8 +6,6 @@ import {SettlerMetaTxn} from "../../SettlerMetaTxn.sol";
 
 import {ISettlerActions} from "../../ISettlerActions.sol";
 
-import {FastLogic} from "../../utils/FastLogic.sol";
-
 // Solidity inheritance is stupid
 import {SettlerBase} from "../../SettlerBase.sol";
 import {AbstractContext} from "../../Context.sol";
@@ -16,8 +14,6 @@ import {Permit2PaymentBase} from "../../core/Permit2Payment.sol";
 
 /// @custom:security-contact security@0x.org
 contract RobinHoodSettlerMetaTxn is SettlerMetaTxn, RobinHoodCommon {
-    using FastLogic for bool;
-
     constructor(bytes20 gitCommit) SettlerBase(gitCommit) {}
 
     function _dispatchVIP(uint256 action, bytes calldata data, bytes calldata sig)
@@ -29,17 +25,21 @@ contract RobinHoodSettlerMetaTxn is SettlerMetaTxn, RobinHoodCommon {
     {
         if (super._dispatchVIP(action, data, sig)) {
             return true;
-        } else if ((action == uint32(ISettlerActions.METATXN_UNISWAPV4_VIP.selector))
-            .or(action == uint32(ISettlerActions.METATXN_PANCAKE_INFINITY_VIP.selector))) {
-            _swapUniswapV4OrPancakeInfinityVIP(
-                action == uint32(ISettlerActions.METATXN_UNISWAPV4_VIP.selector), data, sig
-            );
-        } else if ((action == uint32(ISettlerActions.METATXN_BALANCERV3_VIP.selector))
-            .or(action == uint32(ISettlerActions.METATXN_EKUBOV3_VIP.selector))) {
-            _swapBalancerV3OrEkuboVIP(action == uint32(ISettlerActions.METATXN_BALANCERV3_VIP.selector), data, sig);
+        }
+
+        FlashSwap venue;
+        if (action == uint32(ISettlerActions.METATXN_UNISWAPV4_VIP.selector)) {
+            venue = FlashSwap.UniswapV4;
+        } else if (action == uint32(ISettlerActions.METATXN_PANCAKE_INFINITY_VIP.selector)) {
+            venue = FlashSwap.PancakeInfinity;
+        } else if (action == uint32(ISettlerActions.METATXN_BALANCERV3_VIP.selector)) {
+            venue = FlashSwap.BalancerV3;
+        } else if (action == uint32(ISettlerActions.METATXN_EKUBOV3_VIP.selector)) {
+            venue = FlashSwap.EkuboV3;
         } else {
             return false;
         }
+        _swapFlashVIP(venue, data, sig);
         return true;
     }
 

@@ -3,7 +3,7 @@ pragma solidity ^0.8.25;
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
-import {FlashAccountingCallback} from "./FlashAccountingCallback.sol";
+import {UniswapV4} from "./UniswapV4.sol";
 
 import {UnsafeMath} from "../utils/UnsafeMath.sol";
 import {Panic} from "../utils/Panic.sol";
@@ -32,8 +32,6 @@ interface IPancakeInfinityVault {
     function settle() external payable returns (uint256 paid);
 
     /// @notice All operations go through this function
-    /// @param data Any data to pass to the callback, via `ILockCallback(msg.sender).lockCallback(data)`
-    /// @return The data returned by the call to `ILockCallback(msg.sender).lockCallback(data)`
     function lock(bytes calldata data) external returns (bytes memory);
 }
 
@@ -100,37 +98,6 @@ interface IPancakeInfinityBinPoolManager is IPancakeInfinityPoolManager {
         returns (BalanceDelta delta);
 }
 
-library UnsafePancakeInfinityVault {
-    function unsafeSync(IPancakeInfinityVault vault, IERC20 token) internal {
-        assembly ("memory-safe") {
-            mstore(0x14, token)
-            mstore(0x00, 0xa5841194000000000000000000000000) // selector for `sync(address)` with `token`'s padding
-            if iszero(call(gas(), vault, 0x00, 0x10, 0x24, 0x00, 0x00)) {
-                let ptr := mload(0x40)
-                returndatacopy(ptr, 0x00, returndatasize())
-                revert(ptr, returndatasize())
-            }
-        }
-    }
-
-    function unsafeSettle(IPancakeInfinityVault vault, uint256 value) internal returns (uint256 r) {
-        assembly ("memory-safe") {
-            mstore(0x00, 0x11da60b4) // selector for `settle()`
-            if iszero(call(gas(), vault, value, 0x1c, 0x04, 0x00, 0x20)) {
-                let ptr := mload(0x40)
-                returndatacopy(ptr, 0x00, returndatasize())
-                revert(ptr, returndatasize())
-            }
-            // No checks on returndata as Pancake Infinity vault is trusted and not arbitrary
-            r := mload(0x00)
-        }
-    }
-
-    function unsafeSettle(IPancakeInfinityVault vault) internal returns (uint256) {
-        return unsafeSettle(vault, 0);
-    }
-}
-
 library UnsafePancakeInfinityPoolManager {
     function unsafeSwap(
         IPancakeInfinityCLPoolManager poolManager,
@@ -189,12 +156,13 @@ library UnsafePancakeInfinityBinPoolManager {
     }
 }
 
-abstract contract PancakeInfinity is FlashAccountingCallback {
+// The Pancake vault and Uniswap pool manager use the same callback arguments,
+// token transfers and native settlement.
+abstract contract PancakeInfinity is UniswapV4 {
     using UnsafeMath for uint256;
     using UnsafeMath for int256;
     using Ternary for bool;
     using CreditDebt for int256;
-    using UnsafePancakeInfinityVault for IPancakeInfinityVault;
     using UnsafePancakeInfinityPoolManager for IPancakeInfinityCLPoolManager;
     using UnsafePancakeInfinityBinPoolManager for IPancakeInfinityBinPoolManager;
 
@@ -313,45 +281,13 @@ abstract contract PancakeInfinity is FlashAccountingCallback {
             mstore8(forkIdPtr, forkId)
         }
         bytes memory encodedBuyAmount = _setOperatorAndCall(
-            vault, data, uint32(IPancakeInfinityLockCallback.lockAcquired.selector), _pancakeInfinityHandler()
+            vault, data, uint32(IPancakeInfinityLockCallback.lockAcquired.selector), _poolManagerCallback
         );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
             // The vault returns the bytes from our callback unchanged, including the encoded buy amount.
             buyAmount := mload(add(0x60, encodedBuyAmount))
         }
-    }
-
-    function _pancakeInfinityPay(
-        IERC20 sellToken,
-        address payer,
-        uint256 sellAmount,
-        ISignatureTransfer.PermitTransferFrom calldata permit,
-        bool isForwarded,
-        bytes calldata sig
-    ) private returns (uint256) {
-        IPancakeInfinityVault(msg.sender).unsafeSync(sellToken);
-        _payFlashToken(sellToken, payer, sellAmount, permit, isForwarded, sig);
-        return IPancakeInfinityVault(msg.sender).unsafeSettle();
-    }
-
-    function _pancakeInfinityHandler()
-        internal
-        pure
-        virtual
-        returns (function(bytes calldata) internal returns (bytes memory))
-    {
-        return _pancakeInfinityCallback;
-    }
-
-    function _pancakeInfinityCallback(bytes calldata data) private returns (bytes memory) {
-        // We know that our calldata is well-formed. Therefore, the first slot is 0x20 and the
-        // second slot is the length of the strict ABIEncoded payload
-        assembly ("memory-safe") {
-            data.length := calldataload(add(0x20, data.offset))
-            data.offset := add(0x40, data.offset)
-        }
-        return _flashAccountingCallback(data, _pancakeInfinityVenue());
     }
 
     function _pancakeInfinitySettleDelta(State state, BalanceDelta delta, bool zeroForOne) private pure {
@@ -382,16 +318,17 @@ abstract contract PancakeInfinity is FlashAccountingCallback {
     uint256 private constant _HOP_DATA_LENGTH = 83;
 
     // 1 - fork ID
-    uint256 private constant _FORK_ID_LENGTH = 1;
+    uint256 internal constant _FORK_ID_LENGTH = 1;
 
     uint256 private constant _ADDRESS_MASK = 0x00ffffffffffffffffffffffffffffffffffffffff;
 
-    function _pancakeInfinityVenue() internal pure returns (FlashVenue memory) {
-        return FlashVenue(uint32(IPancakeInfinityVault.take.selector), _pancakeInfinitySwaps, _pancakeInfinityPay);
-    }
+    function _poolManagerSwaps(bytes calldata data, State state, NotesLib.Note[] memory notes) internal override {
+        // The fallback has already checked the expected caller and selector. Only Pancake
+        // Infinity includes a fork ID before the first fill.
+        if (msg.sig != IPancakeInfinityLockCallback.lockAcquired.selector) {
+            return super._poolManagerSwaps(data, state, notes);
+        }
 
-    function _pancakeInfinitySwaps(bytes calldata data, State state, NotesLib.Note[] memory notes) private {
-        // the fork ID precedes the fills
         uint8 forkId;
         assembly ("memory-safe") {
             forkId := shr(0xf8, calldataload(data.offset))
@@ -526,9 +463,5 @@ abstract contract PancakeInfinity is FlashAccountingCallback {
                 }
             }
         }
-
-        // `data` has been consumed. All that remains is to settle out the net result of all the
-        // swaps. Any credit in any token other than `state.buy.token` will be swept to
-        // Settler. `state.buy.token` will be sent to `recipient`.
     }
 }

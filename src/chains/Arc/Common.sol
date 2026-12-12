@@ -47,7 +47,7 @@ import {FastLogic} from "../../utils/FastLogic.sol";
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 
-abstract contract ArcMixin is FreeMemory, SettlerBase, UniswapV4, PancakeInfinity {
+abstract contract ArcMixin is FreeMemory, SettlerBase, PancakeInfinity {
     using FastLogic for bool;
 
     constructor() {

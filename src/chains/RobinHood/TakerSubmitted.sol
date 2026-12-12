@@ -6,8 +6,6 @@ import {Settler} from "../../Settler.sol";
 
 import {ISettlerActions} from "../../ISettlerActions.sol";
 
-import {FastLogic} from "../../utils/FastLogic.sol";
-
 // Solidity inheritance is stupid
 import {SettlerBase} from "../../SettlerBase.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
@@ -15,22 +13,26 @@ import {AbstractContext} from "../../Context.sol";
 
 /// @custom:security-contact security@0x.org
 contract RobinHoodSettler is Settler, RobinHoodCommon {
-    using FastLogic for bool;
-
     constructor(bytes20 gitCommit) SettlerBase(gitCommit) {}
 
     function _dispatchVIP(uint256 action, bytes calldata data) internal override DANGEROUS_freeMemory returns (bool) {
         if (super._dispatchVIP(action, data)) {
             return true;
-        } else if ((action == uint32(ISettlerActions.UNISWAPV4_VIP.selector))
-            .or(action == uint32(ISettlerActions.PANCAKE_INFINITY_VIP.selector))) {
-            _swapUniswapV4OrPancakeInfinityVIP(action == uint32(ISettlerActions.UNISWAPV4_VIP.selector), data, data[:0]);
-        } else if ((action == uint32(ISettlerActions.BALANCERV3_VIP.selector))
-            .or(action == uint32(ISettlerActions.EKUBOV3_VIP.selector))) {
-            _swapBalancerV3OrEkuboVIP(action == uint32(ISettlerActions.BALANCERV3_VIP.selector), data, data[:0]);
+        }
+
+        FlashSwap venue;
+        if (action == uint32(ISettlerActions.UNISWAPV4_VIP.selector)) {
+            venue = FlashSwap.UniswapV4;
+        } else if (action == uint32(ISettlerActions.PANCAKE_INFINITY_VIP.selector)) {
+            venue = FlashSwap.PancakeInfinity;
+        } else if (action == uint32(ISettlerActions.BALANCERV3_VIP.selector)) {
+            venue = FlashSwap.BalancerV3;
+        } else if (action == uint32(ISettlerActions.EKUBOV3_VIP.selector)) {
+            venue = FlashSwap.EkuboV3;
         } else {
             return false;
         }
+        _swapFlashVIP(venue, data, data[:0]);
         return true;
     }
 

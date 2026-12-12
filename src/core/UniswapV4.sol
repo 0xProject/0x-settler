@@ -3,7 +3,8 @@ pragma solidity ^0.8.25;
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
-import {FlashAccountingCallback} from "./FlashAccountingCallback.sol";
+import {SettlerSwapAbstract} from "../SettlerAbstract.sol";
+import {SafeTransferLib} from "../vendor/SafeTransferLib.sol";
 
 import {UnsafeMath} from "../utils/UnsafeMath.sol";
 import {Ternary} from "../utils/Ternary.sol";
@@ -12,13 +13,14 @@ import {FastLogic} from "../utils/FastLogic.sol";
 import "./Constants.sol" as Constants;
 
 import {BalanceDelta, IHooks, IPoolManager, UnsafePoolManager, IUnlockCallback} from "./UniswapV4Types.sol";
-import {CreditDebt, Encoder, NotePtr, NotesLib, State, Decoder} from "./FlashAccountingCommon.sol";
+import {CreditDebt, Encoder, NotePtr, NotesLib, State, Decoder, Take} from "./FlashAccountingCommon.sol";
 
 interface IRebateClaimer {
     function rebateClaimer() external view returns (address);
 }
 
-abstract contract UniswapV4 is FlashAccountingCallback {
+abstract contract UniswapV4 is SettlerSwapAbstract {
+    using SafeTransferLib for IERC20;
     using UnsafeMath for uint256;
     using UnsafeMath for int256;
     using Ternary for bool;
@@ -122,7 +124,7 @@ abstract contract UniswapV4 is FlashAccountingCallback {
 
     function _unlockUniswapV4(uint8 forkId, bytes memory data) internal returns (uint256 buyAmount) {
         bytes memory encodedBuyAmount = _setOperatorAndCall(
-            address(_uniV4ForkInfo(forkId)), data, uint32(IUnlockCallback.unlockCallback.selector), _uniswapV4Handler()
+            address(_uniV4ForkInfo(forkId)), data, uint32(IUnlockCallback.unlockCallback.selector), _poolManagerCallback
         );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
@@ -131,45 +133,14 @@ abstract contract UniswapV4 is FlashAccountingCallback {
         }
     }
 
-    function _uniswapV4Handler()
-        internal
-        pure
-        virtual
-        returns (function(bytes calldata) internal returns (bytes memory))
-    {
-        return _uniV4Callback;
-    }
-
-    function _uniV4Callback(bytes calldata data) private returns (bytes memory) {
-        // We know that our calldata is well-formed. Therefore, the first slot is 0x20 and the
-        // second slot is the length of the strict ABIEncoded payload
+    function _poolManagerCallback(bytes calldata data) internal returns (bytes memory) {
+        // The Uniswap pool manager and Pancake vault each pass the payload as one ABI encoded bytes argument.
         assembly ("memory-safe") {
             data.length := calldataload(add(0x20, data.offset))
             data.offset := add(0x40, data.offset)
         }
-        return _flashAccountingCallback(data, _uniswapV4Venue());
+        return _unlockCallback(data);
     }
-
-    //// The following functions are the helper functions for `unlockCallback`. They abstract much
-    //// of the complexity of tracking which tokens need to be zeroed out at the end of the
-    //// callback.
-    ////
-    //// The two major pieces of state that are maintained through the callback are `Note[] memory
-    //// notes` and `State state`
-    ////
-    //// `notes` keeps track of the list of the tokens that have been touched throughout the
-    //// callback that have nonzero credit. At the end of the fills, all tokens with credit will be
-    //// swept back to Settler. These are the global buy token (against which slippage is checked)
-    //// and any other multiplex-out tokens. Only the global sell token is allowed to have debt, but
-    //// it is accounted slightly differently from the other tokens. The function `_take` is
-    //// responsible for iterating over the list of tokens and withdrawing any credit to the
-    //// appropriate recipient.
-    ////
-    //// `state` exists to reduce stack pressure and to simplify/gas-optimize the process of
-    //// swapping. By keeping track of the sell and buy token on each hop, we're able to compress
-    //// the representation of the fills required to satisfy the swap. Most often in a swap, the
-    //// tokens in adjacent fills are somewhat in common. By caching, we avoid having them appear
-    //// multiple times in the calldata.
 
     // the mandatory fields are
     // 3 - sell ppm
@@ -229,17 +200,122 @@ abstract contract UniswapV4 is FlashAccountingCallback {
         bytes calldata sig
     ) private returns (uint256) {
         IPoolManager(msg.sender).unsafeSync(sellToken);
-        _payFlashToken(sellToken, payer, sellAmount, permit, isForwarded, sig);
+        if (payer == address(this)) {
+            _checkRecipient(address(this), msg.sender, sellToken);
+            sellToken.safeTransfer(msg.sender, sellAmount);
+        } else {
+            ISignatureTransfer.SignatureTransferDetails memory transferDetails =
+                ISignatureTransfer.SignatureTransferDetails({to: msg.sender, requestedAmount: sellAmount});
+            _transferFrom(permit, transferDetails, sig, isForwarded);
+        }
         return IPoolManager(msg.sender).unsafeSettle();
     }
 
-    function _uniswapV4Venue() internal pure returns (FlashVenue memory) {
-        return FlashVenue(uint32(IPoolManager.take.selector), _uniswapV4Swaps, _pay);
+    function _unlockCallback(bytes calldata data) private returns (bytes memory) {
+        // Keep payment and refund logic in sync across BalancerV3, EkuboV3 and UniswapV4.
+        // Separate copies let the compiler use direct calls for each venue and save gas.
+        address recipient;
+        uint256 minBuyAmount;
+        uint256 hashMul;
+        uint256 hashMod;
+        bool feeOnTransfer;
+        address payer;
+        (data, recipient, minBuyAmount, hashMul, hashMod, feeOnTransfer, payer) = Decoder.decodeHeader(data);
+
+        (
+            bytes calldata newData,
+            State state,
+            NotesLib.Note[] memory notes,
+            ISignatureTransfer.PermitTransferFrom calldata permit,
+            bool isForwarded,
+            bytes calldata sig
+        ) = Decoder.initialize(data, hashMul, hashMod, payer);
+        {
+            NotePtr globalSell = state.globalSell();
+            if (payer != address(this)) {
+                // A zero owner selects the payer of the current transaction.
+                globalSell.setAmount(_permitToSellAmountCalldata(address(0), permit));
+            }
+            if (feeOnTransfer) {
+                globalSell.setAmount(_pay(globalSell.token(), payer, globalSell.amount(), permit, isForwarded, sig));
+            }
+            state.setGlobalSellAmount(globalSell.amount());
+        }
+        state.checkZeroSellAmount();
+        _poolManagerSwaps(newData, state, notes);
+
+        {
+            NotePtr globalSell = state.globalSell();
+            (IERC20 globalSellToken, uint256 globalSellAmount) = (globalSell.token(), globalSell.amount());
+            _checkRecipient(
+                msg.sender, recipient, _recipientCheckNeedsToken() ? state.buy().token() : IERC20(address(0))
+            );
+            uint256 globalBuyAmount =
+                Take.take(state, notes, uint32(IPoolManager.take.selector), recipient, minBuyAmount);
+            if (feeOnTransfer) {
+                // The payer sent the entire input before the swap. A partial fill leaves a refund.
+                if (globalSellAmount != 0) {
+                    address refundRecipient = payer == address(this) ? address(this) : _msgSender();
+                    _checkRecipient(msg.sender, refundRecipient, globalSellToken);
+                    Take._callSelector(
+                        uint32(IPoolManager.take.selector), globalSellToken, refundRecipient, globalSellAmount
+                    );
+                }
+            } else {
+                // A partial fill leaves unspent input. The subtraction is safe because no
+                // fill can buy the original input token.
+                uint256 debt;
+                unchecked {
+                    debt = state.globalSellAmount() - globalSellAmount;
+                }
+                if (debt == 0) {
+                    assembly ("memory-safe") {
+                        mstore(0x14, globalSellToken)
+                        mstore(0x00, 0xfb772a88000000000000000000000000) // selector for `ZeroSellAmount(address)` with `globalSellToken`'s padding
+                        revert(0x10, 0x24)
+                    }
+                }
+                if (Constants.isNative(globalSellToken)) {
+                    IPoolManager(msg.sender).unsafeSync(IERC20(address(0)));
+                    IPoolManager(msg.sender).unsafeSettle(debt);
+                } else {
+                    _pay(globalSellToken, payer, debt, permit, isForwarded, sig);
+                }
+            }
+
+            // The callback must return an ABI encoded bytes value containing the output amount.
+            bytes memory returndata;
+            assembly ("memory-safe") {
+                returndata := mload(0x40)
+                mstore(returndata, 0x60)
+                mstore(add(0x20, returndata), 0x20)
+                mstore(add(0x40, returndata), 0x20)
+                mstore(add(0x60, returndata), globalBuyAmount)
+                mstore(0x40, add(0x80, returndata))
+            }
+            return returndata;
+        }
     }
 
-    function _uniswapV4Swaps(bytes calldata data, State state, NotesLib.Note[] memory notes) private {
-        // Now that we've unpacked and decoded the header, we can begin decoding the array of swaps
-        // and executing them.
+    function _fallback(bytes calldata data) internal virtual override returns (bool success, bytes memory returndata) {
+        success = data.length >= 4;
+        uint256 selector;
+        assembly ("memory-safe") {
+            selector := shr(0xe0, calldataload(data.offset))
+        }
+        success = success.and(selector == uint32(IRebateClaimer.rebateClaimer.selector));
+        if (!success) {
+            return super._fallback(data);
+        }
+        assembly ("memory-safe") {
+            returndata := mload(0x40)
+            mstore(0x40, add(0x40, returndata))
+            mstore(returndata, 0x20)
+            mstore(add(0x20, returndata), 0x352650Ac2653508d946c4912B07895B22edd84CD) // an EOA owned by Scott
+        }
+    }
+
+    function _poolManagerSwaps(bytes calldata data, State state, NotesLib.Note[] memory notes) internal virtual {
         IPoolManager.PoolKey memory key;
         IPoolManager.SwapParams memory params;
         while (data.length >= _HOP_DATA_LENGTH) {
@@ -275,10 +351,7 @@ abstract contract UniswapV4 is FlashAccountingCallback {
             {
                 (int256 settledSellAmount, int256 settledBuyAmount) =
                     zeroForOne.maybeSwap(delta.amount1(), delta.amount0());
-                // Some insane hooks may increase the sell amount; obviously this may result in
-                // unavoidable reverts in some cases. But we still need to make sure that we don't
-                // underflow to avoid wildly unexpected behavior. The pool manager enforces that the
-                // settled sell amount cannot be positive
+                // A hook can change the input. Checked subtraction limits it to the available credit.
                 NotePtr sell = state.sell();
                 sell.setAmount(sell.amount() - uint256(settledSellAmount.unsafeNeg()));
                 // If `state.buy.amount()` overflows an `int128`, we'll get a revert inside the pool
@@ -288,28 +361,6 @@ abstract contract UniswapV4 is FlashAccountingCallback {
                     buy.setAmount(buy.amount() + settledBuyAmount.asCredit(buy));
                 }
             }
-        }
-
-        // `data` has been consumed. All that remains is to settle out the net result of all the
-        // swaps. Any credit in any token other than `state.buy.token` will be swept to
-        // Settler. `state.buy.token` will be sent to `recipient`.
-    }
-
-    function _fallback(bytes calldata data) internal virtual override returns (bool success, bytes memory returndata) {
-        success = data.length >= 4;
-        uint256 selector;
-        assembly ("memory-safe") {
-            selector := shr(0xe0, calldataload(data.offset))
-        }
-        success = success.and(selector == uint32(IRebateClaimer.rebateClaimer.selector));
-        if (!success) {
-            return super._fallback(data);
-        }
-        assembly ("memory-safe") {
-            returndata := mload(0x40)
-            mstore(0x40, add(0x40, returndata))
-            mstore(returndata, 0x20)
-            mstore(add(0x20, returndata), 0x352650Ac2653508d946c4912B07895B22edd84CD) // an EOA owned by Scott
         }
     }
 }

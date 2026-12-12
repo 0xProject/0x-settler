@@ -4,13 +4,13 @@ pragma solidity ^0.8.25;
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
 import {SafeTransferLib} from "../vendor/SafeTransferLib.sol";
-import {FlashAccountingCallback} from "./FlashAccountingCallback.sol";
+import {SettlerSwapAbstract} from "../SettlerAbstract.sol";
 import {FastLogic} from "../utils/FastLogic.sol";
 import {Ternary} from "../utils/Ternary.sol";
 import {UnsafeMath} from "../utils/UnsafeMath.sol";
 import {Panic} from "../utils/Panic.sol";
 import "./Constants.sol" as Constants;
-import {CreditDebt, Encoder, NotePtr, NotesLib, State, Decoder} from "./FlashAccountingCommon.sol";
+import {CreditDebt, Encoder, NotePtr, NotesLib, State, Decoder, CompactTake} from "./FlashAccountingCommon.sol";
 
 type Config is bytes32;
 
@@ -158,12 +158,13 @@ library UnsafeEkuboCore {
     }
 }
 
-abstract contract EkuboV3 is FlashAccountingCallback {
+abstract contract EkuboV3 is SettlerSwapAbstract {
     using UnsafeMath for uint256;
     using UnsafeMath for int256;
     using CreditDebt for int256;
     using FastLogic for bool;
     using Ternary for bool;
+    using SafeTransferLib for IERC20;
     using UnsafeEkuboCore for IEkuboCore;
 
     //// How to generate `fills` for Ekubo
@@ -256,7 +257,7 @@ abstract contract EkuboV3 is FlashAccountingCallback {
 
     function _lockEkuboV3(bytes memory data) internal returns (uint256 buyAmount) {
         bytes memory encodedBuyAmount = _setOperatorAndCall(
-            address(CORE), data, uint32(IEkuboCallbacks.locked_6416899205.selector), _ekuboV3Handler()
+            address(CORE), data, uint32(IEkuboCallbacks.locked_6416899205.selector), _ekuboLockCallbackV3
         );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
@@ -265,23 +266,13 @@ abstract contract EkuboV3 is FlashAccountingCallback {
         }
     }
 
-    function _ekuboV3Handler()
-        internal
-        pure
-        virtual
-        returns (function(bytes calldata) internal returns (bytes memory))
-    {
-        return _ekuboLockCallbackV3;
-    }
-
     function _ekuboLockCallbackV3(bytes calldata data) private returns (bytes memory) {
-        // We know that our calldata is well-formed. Therefore, the first slot is ekubo lock id,
-        // second slot is 0x20 and third is the length of the strict ABIEncoded payload
+        // Ekubo prepends the lock ID to our encoded bytes, including their offset and length.
         assembly ("memory-safe") {
             data.length := calldataload(add(0x40, data.offset))
             data.offset := add(0x60, data.offset)
         }
-        return _flashAccountingCallback(data, _ekuboV3Venue());
+        return locked_6416899205(data);
     }
 
     function _ekuboPayV3(
@@ -296,10 +287,16 @@ abstract contract EkuboV3 is FlashAccountingCallback {
             SafeTransferLib.safeTransferETH(payable(msg.sender), sellAmount);
             return sellAmount;
         } else {
-            // Initiate the payment
             IEkuboCore(msg.sender).unsafeStartPayments(sellToken);
 
-            _payFlashToken(sellToken, payer, sellAmount, permit, isForwarded, sig);
+            if (payer == address(this)) {
+                _checkRecipient(address(this), msg.sender, sellToken);
+                sellToken.safeTransfer(msg.sender, sellAmount);
+            } else {
+                ISignatureTransfer.SignatureTransferDetails memory transferDetails =
+                    ISignatureTransfer.SignatureTransferDetails({to: msg.sender, requestedAmount: sellAmount});
+                _transferFrom(permit, transferDetails, sig, isForwarded);
+            }
 
             payment = IEkuboCore(msg.sender).unsafeCompletePayments(sellToken);
         }
@@ -312,11 +309,45 @@ abstract contract EkuboV3 is FlashAccountingCallback {
     // 32 - config (20 extension, 8 fee, 4 tickSpacing)
     uint256 private constant _HOP_DATA_LENGTH = 48;
 
-    function _ekuboV3Venue() internal pure returns (FlashVenue memory) {
-        return FlashVenue(uint32(IEkuboCore.withdraw.selector), _ekuboV3Swaps, _ekuboPayV3);
-    }
+    function locked_6416899205(bytes calldata data) private returns (bytes memory) {
+        // Keep payment and refund logic in sync across BalancerV3, EkuboV3 and UniswapV4.
+        // Separate copies let the compiler use direct calls for each venue and save gas.
+        address recipient;
+        uint256 minBuyAmount;
+        uint256 hashMul;
+        uint256 hashMod;
+        bool feeOnTransfer;
+        address payer;
+        (data, recipient, minBuyAmount, hashMul, hashMod, feeOnTransfer, payer) = Decoder.decodeHeader(data);
 
-    function _ekuboV3Swaps(bytes calldata data, State state, NotesLib.Note[] memory notes) private {
+        (
+            bytes calldata newData,
+            State state,
+            NotesLib.Note[] memory notes,
+            ISignatureTransfer.PermitTransferFrom calldata permit,
+            bool isForwarded,
+            bytes calldata sig
+        ) = Decoder.initialize(data, hashMul, hashMod, payer);
+        {
+            NotePtr globalSell = state.globalSell();
+            if (payer != address(this)) {
+                // A zero owner selects the payer of the current transaction.
+                globalSell.setAmount(_permitToSellAmountCalldata(address(0), permit));
+            }
+            if (feeOnTransfer) {
+                globalSell.setAmount(
+                    _ekuboPayV3(globalSell.token(), payer, globalSell.amount(), permit, isForwarded, sig)
+                );
+            }
+            // Ekubo represents an exact input as a positive int128.
+            if (globalSell.amount() >> 127 != 0) {
+                Panic.panic(Panic.ARITHMETIC_OVERFLOW);
+            }
+            state.setGlobalSellAmount(globalSell.amount());
+        }
+        state.checkZeroSellAmount();
+        data = newData;
+
         PoolKey memory poolKey;
 
         while (data.length >= _HOP_DATA_LENGTH) {
@@ -416,8 +447,50 @@ abstract contract EkuboV3 is FlashAccountingCallback {
             }
         }
 
-        // `data` has been consumed. All that remains is to settle out the net result of all the
-        // swaps. Any credit in any token other than `state.buy.token` will be swept to
-        // Settler. `state.buy.token` will be sent to `recipient`.
+        {
+            NotePtr globalSell = state.globalSell();
+            (IERC20 globalSellToken, uint256 globalSellAmount) = (globalSell.token(), globalSell.amount());
+            _checkRecipient(
+                msg.sender, recipient, _recipientCheckNeedsToken() ? state.buy().token() : IERC20(address(0))
+            );
+            uint256 globalBuyAmount =
+                CompactTake.take(state, notes, uint32(IEkuboCore.withdraw.selector), recipient, minBuyAmount);
+            if (feeOnTransfer) {
+                // The payer sent the entire input before the swap. A partial fill leaves a refund.
+                if (globalSellAmount != 0) {
+                    address refundRecipient = payer == address(this) ? address(this) : _msgSender();
+                    _checkRecipient(msg.sender, refundRecipient, globalSellToken);
+                    CompactTake._callSelector(
+                        uint32(IEkuboCore.withdraw.selector), globalSellToken, refundRecipient, globalSellAmount
+                    );
+                }
+            } else {
+                // A partial fill leaves unspent input. The subtraction is safe because no
+                // fill can buy the original input token.
+                uint256 debt;
+                unchecked {
+                    debt = state.globalSellAmount() - globalSellAmount;
+                }
+                if (debt == 0) {
+                    assembly ("memory-safe") {
+                        mstore(0x14, globalSellToken)
+                        mstore(0x00, 0xfb772a88000000000000000000000000) // selector for `ZeroSellAmount(address)` with `globalSellToken`'s padding
+                        revert(0x10, 0x24)
+                    }
+                }
+                _ekuboPayV3(globalSellToken, payer, debt, permit, isForwarded, sig);
+            }
+
+            bytes memory returndata;
+            assembly ("memory-safe") {
+                returndata := mload(0x40)
+                mstore(returndata, 0x60)
+                mstore(add(0x20, returndata), 0x20)
+                mstore(add(0x40, returndata), 0x20)
+                mstore(add(0x60, returndata), globalBuyAmount)
+                mstore(0x40, add(0x80, returndata))
+            }
+            return returndata;
+        }
     }
 }

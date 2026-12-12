@@ -4,13 +4,14 @@ pragma solidity ^0.8.25;
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {IERC4626} from "@forge-std/interfaces/IERC4626.sol";
 import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
-import {FlashAccountingCallback} from "./FlashAccountingCallback.sol";
+import {SafeTransferLib} from "../vendor/SafeTransferLib.sol";
+import {SettlerSwapAbstract} from "../SettlerAbstract.sol";
 
 import {UnsafeMath} from "../utils/UnsafeMath.sol";
 
 import "./Constants.sol" as Constants;
 
-import {Encoder, NotePtr, NotesLib, State, Decoder} from "./FlashAccountingCommon.sol";
+import {Encoder, NotePtr, NotesLib, State, Decoder, Take} from "./FlashAccountingCommon.sol";
 
 import {FreeMemory} from "../utils/FreeMemory.sol";
 
@@ -232,7 +233,8 @@ library UnsafeVault {
 
 IBalancerV3Vault constant frontierVault = IBalancerV3Vault(0xFF00009C1A83Ec25434522ef355b99e9a70000FF);
 
-abstract contract BalancerV3 is FlashAccountingCallback, FreeMemory {
+abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
+    using SafeTransferLib for IERC20;
     using UnsafeMath for uint256;
     using Ternary for bool;
 
@@ -337,7 +339,7 @@ abstract contract BalancerV3 is FlashAccountingCallback, FreeMemory {
         // If they match a Settler entry point, reentry fails or the expected callback remains unspent
         // and the outer call reverts.
         bytes memory encodedBuyAmount = _setOperatorAndCall(
-            address(_balancerV3Vault()), data, uint32(uint256(uint160(recipient)) >> 128), _balancerV3Handler()
+            address(_balancerV3Vault()), data, uint32(uint256(uint160(recipient)) >> 128), _balV3Callback
         );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
@@ -346,20 +348,10 @@ abstract contract BalancerV3 is FlashAccountingCallback, FreeMemory {
         }
     }
 
-    function _balancerV3Handler()
-        internal
-        pure
-        virtual
-        returns (function(bytes calldata) internal returns (bytes memory))
-    {
-        return _balV3Callback;
-    }
-
     function _balV3Callback(bytes calldata) private returns (bytes memory) {
-        // The vault doesn't prepend a selector and ABIEncode the payload. It just echoes the decoded
-        // payload verbatim back to us. Therefore, we use `_msgData()` instead of the argument to
-        // this function because `_msgData()` still has the first 4 bytes of the payload attached.
-        return _flashAccountingCallback(_msgData(), _balancerV3Venue());
+        // The fallback treats the first four bytes of the recipient as a selector.
+        // The vault echoes the payload verbatim, so we need the full calldata here.
+        return _balV3UnlockCallback(_msgData());
     }
 
     function _setSwapParams(IBalancerV3Vault.VaultSwapParams memory swapParams, State state, bytes calldata data)
@@ -427,8 +419,15 @@ abstract contract BalancerV3 is FlashAccountingCallback, FreeMemory {
         bool isForwarded,
         bytes calldata sig
     ) private returns (uint256) {
-        if (payer != address(this) || sellAmount != 0) {
-            _payFlashToken(sellToken, payer, sellAmount, permit, isForwarded, sig);
+        if (payer == address(this)) {
+            if (sellAmount != 0) {
+                _checkRecipient(address(this), msg.sender, sellToken);
+                sellToken.safeTransfer(msg.sender, sellAmount);
+            }
+        } else {
+            ISignatureTransfer.SignatureTransferDetails memory transferDetails =
+                ISignatureTransfer.SignatureTransferDetails({to: msg.sender, requestedAmount: sellAmount});
+            _transferFrom(permit, transferDetails, sig, isForwarded);
         }
         return IBalancerV3Vault(msg.sender).unsafeSettle(sellToken, sellAmount);
     }
@@ -438,24 +437,45 @@ abstract contract BalancerV3 is FlashAccountingCallback, FreeMemory {
     // 1 - pool key tokens case
     uint256 private constant _HOP_DATA_LENGTH = 4;
 
-    function _balancerV3Venue() internal pure returns (FlashVenue memory) {
-        return FlashVenue(uint32(IBalancerV3Vault.sendTo.selector), _balancerV3Swaps, _balV3Pay);
-    }
+    function _balV3UnlockCallback(bytes calldata data) private returns (bytes memory) {
+        // Keep payment and refund logic in sync across BalancerV3, EkuboV3 and UniswapV4.
+        // Separate copies let the compiler use direct calls for each venue and save gas.
+        address recipient;
+        uint256 minBuyAmount;
+        uint256 hashMul;
+        uint256 hashMod;
+        bool feeOnTransfer;
+        address payer;
+        (data, recipient, minBuyAmount, hashMul, hashMod, feeOnTransfer, payer) = Decoder.decodeHeader(data);
 
-    function _balancerV3Swaps(bytes calldata data, State state, NotesLib.Note[] memory notes) private {
+        (
+            bytes calldata newData,
+            State state,
+            NotesLib.Note[] memory notes,
+            ISignatureTransfer.PermitTransferFrom calldata permit,
+            bool isForwarded,
+            bytes calldata sig
+        ) = Decoder.initialize(data, hashMul, hashMod, payer);
+        {
+            NotePtr globalSell = state.globalSell();
+            if (payer != address(this)) {
+                // A zero owner selects the payer of the current transaction.
+                globalSell.setAmount(_permitToSellAmountCalldata(address(0), permit));
+            }
+            if (feeOnTransfer) {
+                globalSell.setAmount(
+                    _balV3Pay(globalSell.token(), payer, globalSell.amount(), permit, isForwarded, sig)
+                );
+            }
+            state.setGlobalSellAmount(globalSell.amount());
+        }
+        state.checkZeroSellAmount();
+        data = newData;
+
         IBalancerV3Vault.BufferWrapOrUnwrapParams memory wrapParams;
-        /*
-        wrapParams.kind = IBalancerV3Vault.SwapKind.EXACT_IN;
-        wrapParams.limit = 0; // TODO: price limits for partial filling
-        */
 
-        // We position `swapParams` at the end of allocated memory so that when we `calldatacopy`
-        // the `userData`, it ends up contiguous
+        // Allocate the swap last so the variable length user data can follow it in memory.
         IBalancerV3Vault.VaultSwapParams memory swapParams;
-        /*
-        swapParams.kind = IBalancerV3Vault.SwapKind.EXACT_IN;
-        swapParams.limit = 0; // TODO: price limits for partial filling
-        */
 
         while (data.length >= _HOP_DATA_LENGTH) {
             uint256 ppm;
@@ -501,8 +521,48 @@ abstract contract BalancerV3 is FlashAccountingCallback, FreeMemory {
             }
         }
 
-        // `data` has been consumed. All that remains is to settle out the net result of all the
-        // swaps. Any credit in any token other than `state.buy.token` will be swept to
-        // Settler. `state.buy.token` will be sent to `recipient`.
+        {
+            NotePtr globalSell = state.globalSell();
+            (IERC20 globalSellToken, uint256 globalSellAmount) = (globalSell.token(), globalSell.amount());
+            _checkRecipient(
+                msg.sender, recipient, _recipientCheckNeedsToken() ? state.buy().token() : IERC20(address(0))
+            );
+            uint256 globalBuyAmount =
+                Take.take(state, notes, uint32(IBalancerV3Vault.sendTo.selector), recipient, minBuyAmount);
+            if (feeOnTransfer) {
+                // The payer sent the entire input before the swap. A partial fill leaves a refund.
+                if (globalSellAmount != 0) {
+                    address refundRecipient = payer == address(this) ? address(this) : _msgSender();
+                    _checkRecipient(msg.sender, refundRecipient, globalSellToken);
+                    Take._callSelector(
+                        uint32(IBalancerV3Vault.sendTo.selector), globalSellToken, refundRecipient, globalSellAmount
+                    );
+                }
+            } else {
+                // A partial fill leaves unspent input. The subtraction is safe because no
+                // fill can buy the original input token.
+                uint256 debt;
+                unchecked {
+                    debt = state.globalSellAmount() - globalSellAmount;
+                }
+                if (debt == 0) {
+                    assembly ("memory-safe") {
+                        mstore(0x14, globalSellToken)
+                        mstore(0x00, 0xfb772a88000000000000000000000000) // selector for `ZeroSellAmount(address)` with `globalSellToken`'s padding
+                        revert(0x10, 0x24)
+                    }
+                }
+                _balV3Pay(globalSellToken, payer, debt, permit, isForwarded, sig);
+            }
+
+            bytes memory returndata;
+            assembly ("memory-safe") {
+                returndata := mload(0x40)
+                mstore(returndata, 0x20)
+                mstore(add(0x20, returndata), globalBuyAmount)
+                mstore(0x40, add(0x40, returndata))
+            }
+            return returndata;
+        }
     }
 }

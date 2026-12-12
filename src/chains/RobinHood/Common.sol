@@ -10,7 +10,7 @@ import {FastLogic} from "../../utils/FastLogic.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
 import {BalancerV3, IBalancerV3Vault} from "../../core/BalancerV3.sol";
-import {CORE, EkuboV3, IEkuboCore} from "../../core/EkuboV3.sol";
+import {EkuboV3, IEkuboCore} from "../../core/EkuboV3.sol";
 import {Hanji} from "../../core/Hanji.sol";
 import {Bebop} from "../../core/Bebop.sol";
 import {Deepstate} from "../../core/Deepstate.sol";
@@ -61,7 +61,6 @@ import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 abstract contract RobinHoodMixin is
     FreeMemory,
     SettlerBase,
-    UniswapV4,
     BalancerV3,
     EkuboV3,
     Hanji,
@@ -91,59 +90,15 @@ abstract contract RobinHoodMixin is
             return true;
         } else if ((action == uint32(ISettlerActions.UNISWAPV4.selector))
             .or(action == uint32(ISettlerActions.PANCAKE_INFINITY.selector))) {
-            (
-                address recipient,
-                IERC20 sellToken,
-                uint256 ppm,
-                uint8 forkId,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                uint256 fillsOffset,
-                uint256 amountOutMin
-            ) = abi.decode(data, (address, IERC20, uint256, uint8, bool, uint256, uint256, uint256, uint256));
-
-            bool isUniswapV4 = action == uint32(ISettlerActions.UNISWAPV4.selector);
-            bytes memory payload = Encoder.encodeCalldata(
-                isUniswapV4 ? uint32(IPoolManager.unlock.selector) : uint32(IPancakeInfinityVault.lock.selector),
-                recipient,
-                sellToken,
-                ppm,
-                feeOnTransfer,
-                hashMul,
-                hashMod,
-                _actionBytes(data, fillsOffset),
-                amountOutMin,
-                isUniswapV4 ? 0 : 1
-            );
-            _callUniswapV4OrPancakeInfinity(isUniswapV4, forkId, payload, Encoder.extraData(payload));
+            FlashSwap venue = action == uint32(ISettlerActions.UNISWAPV4.selector)
+                ? FlashSwap.UniswapV4
+                : FlashSwap.PancakeInfinity;
+            _swapFlash(venue, data);
         } else if ((action == uint32(ISettlerActions.BALANCERV3.selector))
             .or(action == uint32(ISettlerActions.EKUBOV3.selector))) {
-            (
-                address recipient,
-                IERC20 sellToken,
-                uint256 ppm,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                uint256 fillsOffset,
-                uint256 amountOutMin
-            ) = abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, uint256, uint256));
-
-            bool isBalancerV3 = action == uint32(ISettlerActions.BALANCERV3.selector);
-            bytes memory payload = Encoder.encodeCalldata(
-                isBalancerV3 ? uint32(IBalancerV3Vault.unlock.selector) : uint32(IEkuboCore.lock.selector),
-                recipient,
-                sellToken,
-                ppm,
-                feeOnTransfer,
-                hashMul,
-                hashMod,
-                _actionBytes(data, fillsOffset),
-                amountOutMin,
-                0
-            );
-            _callBalancerV3OrEkubo(isBalancerV3, recipient, payload);
+            FlashSwap venue =
+                action == uint32(ISettlerActions.BALANCERV3.selector) ? FlashSwap.BalancerV3 : FlashSwap.EkuboV3;
+            _swapFlash(venue, data);
         } else if (action == uint32(ISettlerActions.HANJI.selector)) {
             (
                 IERC20 sellToken,
@@ -186,7 +141,8 @@ abstract contract RobinHoodMixin is
     }
 
     function _actionBytes(bytes calldata action, uint256 offset) private pure returns (bytes calldata value) {
-        // The fixed action head has already been checked. The tails can appear anywhere in the action.
+        // The fixed fields guarantee at least one word. Both offsets are relative to the
+        // action arguments, even if the signature precedes the fills.
         assembly ("memory-safe") {
             let last := sub(action.length, 0x20)
             if or(shr(0x40, offset), gt(offset, last)) { revert(0x00, 0x00) }
@@ -203,97 +159,113 @@ abstract contract RobinHoodMixin is
         }
     }
 
-    // The dynamic offsets in these ABI words are relative to the beginning of the action.
-    struct SwapTerms {
+    // A single encoder per action format keeps all four venues within the contract size limit.
+    enum FlashSwap {
+        BalancerV3,
+        EkuboV3,
+        UniswapV4,
+        PancakeInfinity
+    }
+
+    function _hasForkId(FlashSwap venue) private pure returns (bool) {
+        return venue == FlashSwap.UniswapV4 || venue == FlashSwap.PancakeInfinity;
+    }
+
+    function _unlockSelector(FlashSwap venue) private pure returns (uint32) {
+        if (venue == FlashSwap.PancakeInfinity) {
+            return uint32(IPancakeInfinityVault.lock.selector);
+        } else if (venue == FlashSwap.EkuboV3) {
+            return uint32(IEkuboCore.lock.selector);
+        }
+        // Uniswap V4 and Balancer V3 both use unlock(bytes).
+        return uint32(IPoolManager.unlock.selector);
+    }
+
+    function _swapFlash(FlashSwap venue, bytes calldata data) private {
+        address recipient;
+        IERC20 sellToken;
+        uint256 ppm;
+        uint8 forkId;
         bool feeOnTransfer;
         uint256 hashMul;
         uint256 hashMod;
         uint256 fillsOffset;
+        uint256 amountOutMin;
+        if (_hasForkId(venue)) {
+            (recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fillsOffset, amountOutMin) =
+                abi.decode(data, (address, IERC20, uint256, uint8, bool, uint256, uint256, uint256, uint256));
+        } else {
+            (recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fillsOffset, amountOutMin) =
+                abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, uint256, uint256));
+        }
+        bytes memory payload = Encoder.encodeCalldata(
+            _unlockSelector(venue),
+            recipient,
+            sellToken,
+            ppm,
+            feeOnTransfer,
+            hashMul,
+            hashMod,
+            _actionBytes(data, fillsOffset),
+            amountOutMin,
+            venue == FlashSwap.PancakeInfinity ? _FORK_ID_LENGTH : 0
+        );
+        _callFlash(venue, recipient, forkId, payload, Encoder.extraData(payload));
     }
 
-    function _encodeFlashVIP(
-        bytes calldata action,
-        uint256 termsOffset,
-        bytes calldata sig,
-        uint32 unlockSelector,
-        uint256 extraDataSize
-    ) private view returns (address recipient, bytes memory payload) {
-        SwapTerms calldata terms;
+    function _swapFlashVIP(FlashSwap venue, bytes calldata data, bytes calldata sig) internal {
+        // The token address is the only permit field with ABI padding. Check it before
+        // copying the four permit words from calldata.
+        (address recipient,) = abi.decode(data, (address, IERC20));
         ISignatureTransfer.PermitTransferFrom calldata permit;
+        assembly ("memory-safe") {
+            permit := add(0x20, data.offset)
+        }
+        uint8 forkId;
+        uint256 offset = 5 * 32;
+        if (_hasForkId(venue)) {
+            forkId = abi.decode(data[offset:], (uint8));
+            offset = 6 * 32;
+        }
+        (bool feeOnTransfer, uint256 hashMul, uint256 hashMod, uint256 fillsOffset) =
+            abi.decode(data[offset:], (bool, uint256, uint256, uint256));
+        // Relayers supply the signature separately. Direct actions include its offset before the minimum.
+        bytes calldata tail = data[offset + 4 * 32:];
         uint256 amountOutMin;
         uint256 sigOffset;
-        bool metaTxn = _hasMetaTxn();
-        uint256 headSize = termsOffset + (metaTxn ? 5 : 6) * 32;
-        assembly ("memory-safe") {
-            // The final word is the minimum output. A taker action also carries the signature offset before it.
-            if slt(action.length, headSize) { revert(0x00, 0x00) }
-            permit := add(0x20, action.offset)
-            terms := add(action.offset, termsOffset)
-            sigOffset := calldataload(add(0x80, terms))
-            amountOutMin := calldataload(add(sub(headSize, 0x20), action.offset))
+        if (_hasMetaTxn()) {
+            amountOutMin = abi.decode(tail, (uint256));
+        } else {
+            (sigOffset, amountOutMin) = abi.decode(tail, (uint256, uint256));
         }
-        recipient = abi.decode(action, (address));
-        assembly ("memory-safe") {
-            if shr(0xa0, calldataload(permit)) { revert(0x00, 0x00) }
+        bytes calldata fills = _actionBytes(data, fillsOffset);
+        if (!_hasMetaTxn()) {
+            sig = _actionBytes(data, sigOffset);
         }
-        bool feeOnTransfer = terms.feeOnTransfer;
-        bytes calldata fills = _actionBytes(action, terms.fillsOffset);
-        if (!metaTxn) {
-            sig = _actionBytes(action, sigOffset);
-        }
-        payload = Encoder.encodeVIPCalldata(
-            unlockSelector,
+        bytes memory payload = Encoder.encodeVIPCalldata(
+            _unlockSelector(venue),
             recipient,
             feeOnTransfer,
-            terms.hashMul,
-            terms.hashMod,
+            hashMul,
+            hashMod,
             fills,
             permit,
             sig,
             _isForwarded(),
             amountOutMin,
-            extraDataSize
+            venue == FlashSwap.PancakeInfinity ? _FORK_ID_LENGTH : 0
         );
+        _callFlash(venue, recipient, forkId, payload, Encoder.extraDataVIP(payload));
     }
 
-    // The recipient and the four static permit words precede the venue arguments in every VIP action.
-    uint256 private constant VIP_PREFIX_SIZE = 5 * 32;
-
-    function _swapUniswapV4OrPancakeInfinityVIP(bool isUniswapV4, bytes calldata data, bytes calldata sig) internal {
-        uint8 forkId = abi.decode(data[VIP_PREFIX_SIZE:], (uint8));
-        (, bytes memory payload) = _encodeFlashVIP(
-            data,
-            VIP_PREFIX_SIZE + 32,
-            sig,
-            isUniswapV4 ? uint32(IPoolManager.unlock.selector) : uint32(IPancakeInfinityVault.lock.selector),
-            isUniswapV4 ? 0 : 1
-        );
-        _callUniswapV4OrPancakeInfinity(isUniswapV4, forkId, payload, Encoder.extraDataVIP(payload));
-    }
-
-    function _swapBalancerV3OrEkuboVIP(bool isBalancerV3, bytes calldata data, bytes calldata sig) internal {
-        (address recipient, bytes memory payload) = _encodeFlashVIP(
-            data,
-            VIP_PREFIX_SIZE,
-            sig,
-            isBalancerV3 ? uint32(IBalancerV3Vault.unlock.selector) : uint32(IEkuboCore.lock.selector),
-            0
-        );
-        _callBalancerV3OrEkubo(isBalancerV3, recipient, payload);
-    }
-
-    function _callUniswapV4OrPancakeInfinity(bool isUniswapV4, uint8 forkId, bytes memory payload, uint256 forkIdPtr)
+    function _callFlash(FlashSwap venue, address recipient, uint8 forkId, bytes memory payload, uint256 forkIdPtr)
         private
     {
-        if (isUniswapV4) {
+        if (venue == FlashSwap.UniswapV4) {
             _unlockUniswapV4(forkId, payload);
-        } else {
+        } else if (venue == FlashSwap.PancakeInfinity) {
             _lockPancakeInfinity(forkId, payload, forkIdPtr);
-        }
-    }
-
-    function _callBalancerV3OrEkubo(bool isBalancerV3, address recipient, bytes memory payload) private {
-        if (isBalancerV3) {
+        } else if (venue == FlashSwap.BalancerV3) {
             _unlockBalancerV3(recipient, payload);
         } else {
             _lockEkuboV3(payload);
@@ -366,65 +338,6 @@ abstract contract RobinHoodMixin is
             // This explicit return reduces deployed size
             return (factory, initHash, callbackSelector);
         }
-    }
-
-    function _pancakeInfinityHandler()
-        internal
-        pure
-        override
-        returns (function(bytes calldata) internal returns (bytes memory))
-    {
-        return _flashSwapCallback;
-    }
-
-    function _ekuboV3Handler()
-        internal
-        pure
-        override
-        returns (function(bytes calldata) internal returns (bytes memory))
-    {
-        return _flashSwapCallback;
-    }
-
-    function _uniswapV4Handler()
-        internal
-        pure
-        override
-        returns (function(bytes calldata) internal returns (bytes memory))
-    {
-        return _flashSwapCallback;
-    }
-
-    function _balancerV3Handler()
-        internal
-        pure
-        override
-        returns (function(bytes calldata) internal returns (bytes memory))
-    {
-        return _flashSwapCallback;
-    }
-
-    function _flashSwapCallback(bytes calldata data) private returns (bytes memory) {
-        // The fallback has already checked the vault and selector. Using one handler here
-        // keeps the compiler from generating a copy of the settlement code for every venue.
-        FlashVenue memory venue;
-        if (msg.sender == address(_balancerV3Vault())) {
-            data = _msgData();
-            venue = _balancerV3Venue();
-        } else if (msg.sender == address(CORE)) {
-            assembly ("memory-safe") {
-                data.length := calldataload(add(0x40, data.offset))
-                data.offset := add(0x60, data.offset)
-            }
-            venue = _ekuboV3Venue();
-        } else {
-            assembly ("memory-safe") {
-                data.length := calldataload(add(0x20, data.offset))
-                data.offset := add(0x40, data.offset)
-            }
-            venue = msg.sender == address(uniswapV4RobinhoodPoolManager) ? _uniswapV4Venue() : _pancakeInfinityVenue();
-        }
-        return _flashAccountingCallback(data, venue);
     }
 
     function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
