@@ -12,7 +12,7 @@ import {Settler} from "src/Settler.sol";
 import {ISettlerActions} from "src/ISettlerActions.sol";
 import {IAllowanceHolder} from "src/allowanceholder/IAllowanceHolder.sol";
 
-import {VAULT} from "src/core/BalancerV3.sol";
+import {frontierVault} from "src/core/BalancerV3.sol";
 import {NotesLib} from "src/core/FlashAccountingCommon.sol";
 import {UnsafeMath} from "src/utils/UnsafeMath.sol";
 
@@ -26,8 +26,8 @@ abstract contract BalancerV3Test is SettlerMetaTxnPairTest, AllowanceHolderPairT
         return address(0);
     }
 
-    function balancerV3BloackNumber() internal view virtual returns (uint256) {
-        return 21581659;
+    function balancerV3BlockNumber() internal view virtual returns (uint256) {
+        return 26606070;
     }
 
     function fromTokenWrapped() internal view virtual returns (IERC4626) {
@@ -83,8 +83,8 @@ abstract contract BalancerV3Test is SettlerMetaTxnPairTest, AllowanceHolderPairT
     }
 
     function _setBalancerV3Labels() private setBalancerV3Block {
-        vm.label(address(VAULT), "BalancerV3 vault");
-        vm.label(balancerV3Pool(), string.concat("BalancerV3 pool: ", fromToken().symbol(), "/", toToken().symbol()));
+        vm.label(address(frontierVault), "Frontier vault");
+        vm.label(balancerV3Pool(), string.concat("Frontier pool: ", fromToken().symbol(), "/", toToken().symbol()));
         vm.label(address(fromTokenWrapped()), fromTokenWrapped().symbol());
         vm.label(address(toTokenWrapped()), toTokenWrapped().symbol());
     }
@@ -106,7 +106,7 @@ abstract contract BalancerV3Test is SettlerMetaTxnPairTest, AllowanceHolderPairT
 
     modifier setBalancerV3Block() {
         uint256 blockNumber = vm.getBlockNumber();
-        vm.rollFork(balancerV3BloackNumber());
+        vm.rollFork(balancerV3BlockNumber());
         vm.setEvmVersion("osaka");
         _;
         vm.rollFork(blockNumber);
@@ -136,10 +136,12 @@ abstract contract BalancerV3Test is SettlerMetaTxnPairTest, AllowanceHolderPairT
         (ISignatureTransfer.PermitTransferFrom memory permit, bytes memory sig) = _getDefaultFromPermit2();
 
         (uint256 hashMul, uint256 hashMod) = balancerPerfectHash();
+        // Pass `feeOnTransfer = true` to pre-settle `fromToken` before the ERC4626 buffer wrap,
+        // since the Vault's underlying USDC balance is smaller than `amount()` at this block.
         bytes[] memory actions = ActionDataBuilder.build(
             abi.encodeCall(ISettlerActions.TRANSFER_FROM, (address(settler), permit, sig)),
             abi.encodeCall(
-                ISettlerActions.BALANCERV3, (FROM, address(fromToken()), 1_000_000, false, hashMul, hashMod, fills(), 0)
+                ISettlerActions.BALANCERV3, (FROM, address(fromToken()), 1_000_000, true, hashMul, hashMod, fills(), 0)
             )
         );
         ISettlerBase.AllowedSlippage memory allowedSlippage = ISettlerBase.AllowedSlippage({
@@ -166,7 +168,7 @@ abstract contract BalancerV3Test is SettlerMetaTxnPairTest, AllowanceHolderPairT
 
         (uint256 hashMul, uint256 hashMod) = balancerPerfectHash();
         bytes[] memory actions = ActionDataBuilder.build(
-            abi.encodeCall(ISettlerActions.BALANCERV3_VIP, (FROM, permit, false, hashMul, hashMod, fills(), sig, 0))
+            abi.encodeCall(ISettlerActions.BALANCERV3_VIP, (FROM, permit, true, hashMul, hashMod, fills(), sig, 0))
         );
         ISettlerBase.AllowedSlippage memory allowedSlippage = ISettlerBase.AllowedSlippage({
             recipient: payable(address(0)), buyToken: IERC20(address(0)), minAmountOut: 0
@@ -197,7 +199,7 @@ abstract contract BalancerV3Test is SettlerMetaTxnPairTest, AllowanceHolderPairT
 
         (uint256 hashMul, uint256 hashMod) = balancerPerfectHash();
         bytes[] memory actions = ActionDataBuilder.build(
-            abi.encodeCall(ISettlerActions.BALANCERV3_VIP, (FROM, permit, false, hashMul, hashMod, fills(), sig, 0))
+            abi.encodeCall(ISettlerActions.BALANCERV3_VIP, (FROM, permit, true, hashMul, hashMod, fills(), sig, 0))
         );
         ISettlerBase.AllowedSlippage memory allowedSlippage = ISettlerBase.AllowedSlippage({
             recipient: payable(address(0)), buyToken: IERC20(address(0)), minAmountOut: 0
@@ -229,7 +231,7 @@ abstract contract BalancerV3Test is SettlerMetaTxnPairTest, AllowanceHolderPairT
 
         (uint256 hashMul, uint256 hashMod) = balancerPerfectHash();
         bytes[] memory actions = ActionDataBuilder.build(
-            abi.encodeCall(ISettlerActions.METATXN_BALANCERV3_VIP, (FROM, permit, false, hashMul, hashMod, fills(), 0))
+            abi.encodeCall(ISettlerActions.METATXN_BALANCERV3_VIP, (FROM, permit, true, hashMul, hashMod, fills(), 0))
         );
         ISettlerBase.AllowedSlippage memory allowedSlippage = ISettlerBase.AllowedSlippage({
             recipient: payable(address(0)), buyToken: IERC20(address(0)), minAmountOut: 0 ether

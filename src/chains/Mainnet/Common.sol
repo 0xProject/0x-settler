@@ -12,7 +12,7 @@ import {MaverickV2, IMaverickV2Pool} from "../../core/MaverickV2.sol";
 import {DodoV2, IDodoV2} from "../../core/DodoV2.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
-import {BalancerV3} from "../../core/BalancerV3.sol";
+import {BalancerV3, IBalancerV3Vault, frontierVault} from "../../core/BalancerV3.sol";
 import {EkuboV2} from "../../core/EkuboV2.sol";
 import {EkuboV3} from "../../core/EkuboV3.sol";
 import {Bebop} from "../../core/Bebop.sol";
@@ -68,6 +68,10 @@ abstract contract MainnetMixin is
 
     function _chainId() internal pure override returns (uint256) {
         return 1;
+    }
+
+    function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
+        return frontierVault;
     }
 
     function _disableVelodrome() internal pure virtual override returns (bool) {

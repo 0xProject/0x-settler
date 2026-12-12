@@ -9,7 +9,7 @@ import {DodoV2, IDodoV2} from "../../core/DodoV2.sol";
 import {MaverickV2, IMaverickV2Pool} from "../../core/MaverickV2.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
-import {BalancerV3} from "../../core/BalancerV3.sol";
+import {BalancerV3, IBalancerV3Vault, frontierVault} from "../../core/BalancerV3.sol";
 import {PancakeInfinity} from "../../core/PancakeInfinity.sol";
 import {
     pancakeInfinityVault,
@@ -72,7 +72,6 @@ abstract contract BaseMixin is
     SettlerBase,
     MaverickV2,
     DodoV2,
-    UniswapV4,
     BalancerV3,
     PancakeInfinity,
     Bebop,
@@ -87,6 +86,10 @@ abstract contract BaseMixin is
 
     function _chainId() internal pure override returns (uint256) {
         return 8453;
+    }
+
+    function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
+        return frontierVault;
     }
 
     function _fluxSwap() internal pure override returns (address) {

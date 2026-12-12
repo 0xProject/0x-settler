@@ -7,7 +7,6 @@ import {Select} from "../../core/Select.sol";
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
-import {BalancerV3} from "../../core/BalancerV3.sol";
 import {Bebop} from "../../core/Bebop.sol";
 import {FreeMemory} from "../../utils/FreeMemory.sol";
 
@@ -38,7 +37,7 @@ import {uniswapV4OptimismPoolManager, uniswapV4ForkId} from "../../core/univ4for
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 
-abstract contract OptimismMixin is FreeMemory, SettlerBase, UniswapV4, BalancerV3, Bebop {
+abstract contract OptimismMixin is FreeMemory, SettlerBase, UniswapV4, Bebop {
     constructor() {
         assert(block.chainid == _chainId() || block.chainid == 31337);
     }
@@ -70,19 +69,6 @@ abstract contract OptimismMixin is FreeMemory, SettlerBase, UniswapV4, BalancerV
             ) = abi.decode(data, (address, IERC20, uint256, uint8, bool, uint256, uint256, bytes, uint256));
 
             sellToUniswapV4(recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
-        } else if (action == uint32(ISettlerActions.BALANCERV3.selector)) {
-            (
-                address recipient,
-                IERC20 sellToken,
-                uint256 ppm,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                bytes memory fills,
-                uint256 amountOutMin
-            ) = abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, bytes, uint256));
-
-            sellToBalancerV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
         } else if (action == uint32(ISettlerActions.BEBOP.selector)) {
             (
                 address recipient,

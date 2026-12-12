@@ -53,7 +53,7 @@ import {uniswapV4BnbPoolManager, uniswapV4ForkId} from "../../core/univ4forks/Un
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 
-abstract contract BnbMixin is FreeMemory, SettlerBase, MaverickV2, DodoV2, UniswapV4, PancakeInfinity, Bebop, FluxPool {
+abstract contract BnbMixin is FreeMemory, SettlerBase, MaverickV2, DodoV2, PancakeInfinity, Bebop, FluxPool {
     using FastLogic for bool;
 
     constructor() {

@@ -2,6 +2,15 @@
 
 ### Breaking changes
 
+* Use the Frontier vault (`0xFF00009C1A83Ec25434522ef355b99e9a70000FF`) for
+  `BALANCERV3`, `BALANCERV3_VIP`, and `METATXN_BALANCERV3_VIP` on Mainnet,
+  Base, and Monad
+* Remove `BALANCERV3`, `BALANCERV3_VIP`, and `METATXN_BALANCERV3_VIP` actions
+  from:
+  * Arbitrum
+  * Avalanche
+  * Optimism
+  * Plasma
 * Remove `DODOV1` action from all chains:
   * Arbitrum
   * Bnb
@@ -11,6 +20,8 @@
 
 ### Non-breaking changes
 
+* Add `BALANCERV3`, `BALANCERV3_VIP`, and `METATXN_BALANCERV3_VIP` for the
+  Bush vault (`0xB055000fbE3cc9bDE7742C583a86cc6283E3fF85`) on RobinHood
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645

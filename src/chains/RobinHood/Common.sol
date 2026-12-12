@@ -9,13 +9,15 @@ import {FreeMemory} from "../../utils/FreeMemory.sol";
 import {FastLogic} from "../../utils/FastLogic.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
-import {EkuboV3} from "../../core/EkuboV3.sol";
+import {BalancerV3, IBalancerV3Vault} from "../../core/BalancerV3.sol";
+import {EkuboV3, IEkuboCore} from "../../core/EkuboV3.sol";
 import {Hanji} from "../../core/Hanji.sol";
 import {Bebop} from "../../core/Bebop.sol";
 import {Deepstate} from "../../core/Deepstate.sol";
 import {FluxPool} from "../../core/FluxPool.sol";
-import {PancakeInfinity} from "../../core/PancakeInfinity.sol";
+import {PancakeInfinity, IPancakeInfinityVault} from "../../core/PancakeInfinity.sol";
 
+import {Encoder} from "../../core/FlashAccountingCommon.sol";
 import {ISettlerActions} from "../../ISettlerActions.sol";
 import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
 import {revertUnknownForkId, revertUnknownPoolManagerId} from "../../core/SettlerErrors.sol";
@@ -59,7 +61,7 @@ import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 abstract contract RobinHoodMixin is
     FreeMemory,
     SettlerBase,
-    UniswapV4,
+    BalancerV3,
     EkuboV3,
     Hanji,
     PancakeInfinity,
@@ -88,39 +90,15 @@ abstract contract RobinHoodMixin is
             return true;
         } else if ((action == uint32(ISettlerActions.UNISWAPV4.selector))
             .or(action == uint32(ISettlerActions.PANCAKE_INFINITY.selector))) {
-            (
-                address recipient,
-                IERC20 sellToken,
-                uint256 ppm,
-                uint8 forkId,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                bytes memory fills,
-                uint256 amountOutMin
-            ) = abi.decode(data, (address, IERC20, uint256, uint8, bool, uint256, uint256, bytes, uint256));
-
-            if (action == uint32(ISettlerActions.UNISWAPV4.selector)) {
-                sellToUniswapV4(recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
-            } else {
-                // if (action == uint32(ISettlerActions.PANCAKE_INFINITY.selector))
-                sellToPancakeInfinity(
-                    recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fills, amountOutMin
-                );
-            }
-        } else if (action == uint32(ISettlerActions.EKUBOV3.selector)) {
-            (
-                address recipient,
-                IERC20 sellToken,
-                uint256 ppm,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                bytes memory fills,
-                uint256 amountOutMin
-            ) = abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, bytes, uint256));
-
-            sellToEkuboV3(recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fills, amountOutMin);
+            FlashSwap venue = action == uint32(ISettlerActions.UNISWAPV4.selector)
+                ? FlashSwap.UniswapV4
+                : FlashSwap.PancakeInfinity;
+            _swapFlash(venue, data);
+        } else if ((action == uint32(ISettlerActions.BALANCERV3.selector))
+            .or(action == uint32(ISettlerActions.EKUBOV3.selector))) {
+            FlashSwap venue =
+                action == uint32(ISettlerActions.BALANCERV3.selector) ? FlashSwap.BalancerV3 : FlashSwap.EkuboV3;
+            _swapFlash(venue, data);
         } else if (action == uint32(ISettlerActions.HANJI.selector)) {
             (
                 IERC20 sellToken,
@@ -160,6 +138,138 @@ abstract contract RobinHoodMixin is
             return false;
         }
         return true;
+    }
+
+    function _actionBytes(bytes calldata action, uint256 offset) private pure returns (bytes calldata value) {
+        // The fixed fields guarantee at least one word. Both offsets are relative to the
+        // action arguments, even if the signature precedes the fills.
+        assembly ("memory-safe") {
+            let last := sub(action.length, 0x20)
+            if or(shr(0x40, offset), gt(offset, last)) { revert(0x00, 0x00) }
+            let ptr := add(action.offset, offset)
+            value.length := calldataload(ptr)
+            value.offset := add(0x20, ptr)
+            // Solidity reports a memory allocation panic for a byte length above uint64.max.
+            if shr(0x40, value.length) {
+                mstore(0x00, 0x4e487b71)
+                mstore(0x20, 0x41)
+                revert(0x1c, 0x24)
+            }
+            if gt(value.length, sub(last, offset)) { revert(0x00, 0x00) }
+        }
+    }
+
+    // A single encoder per action format keeps all four venues within the contract size limit.
+    enum FlashSwap {
+        BalancerV3,
+        EkuboV3,
+        UniswapV4,
+        PancakeInfinity
+    }
+
+    function _hasForkId(FlashSwap venue) private pure returns (bool) {
+        return venue == FlashSwap.UniswapV4 || venue == FlashSwap.PancakeInfinity;
+    }
+
+    function _unlockSelector(FlashSwap venue) private pure returns (uint32) {
+        if (venue == FlashSwap.PancakeInfinity) {
+            return uint32(IPancakeInfinityVault.lock.selector);
+        } else if (venue == FlashSwap.EkuboV3) {
+            return uint32(IEkuboCore.lock.selector);
+        }
+        // Uniswap V4 and Balancer V3 both use unlock(bytes).
+        return uint32(IPoolManager.unlock.selector);
+    }
+
+    function _swapFlash(FlashSwap venue, bytes calldata data) private {
+        address recipient;
+        IERC20 sellToken;
+        uint256 ppm;
+        uint8 forkId;
+        bool feeOnTransfer;
+        uint256 hashMul;
+        uint256 hashMod;
+        uint256 fillsOffset;
+        uint256 amountOutMin;
+        if (_hasForkId(venue)) {
+            (recipient, sellToken, ppm, forkId, feeOnTransfer, hashMul, hashMod, fillsOffset, amountOutMin) =
+                abi.decode(data, (address, IERC20, uint256, uint8, bool, uint256, uint256, uint256, uint256));
+        } else {
+            (recipient, sellToken, ppm, feeOnTransfer, hashMul, hashMod, fillsOffset, amountOutMin) =
+                abi.decode(data, (address, IERC20, uint256, bool, uint256, uint256, uint256, uint256));
+        }
+        bytes memory payload = Encoder.encodeCalldata(
+            _unlockSelector(venue),
+            recipient,
+            sellToken,
+            ppm,
+            feeOnTransfer,
+            hashMul,
+            hashMod,
+            _actionBytes(data, fillsOffset),
+            amountOutMin,
+            venue == FlashSwap.PancakeInfinity ? _FORK_ID_LENGTH : 0
+        );
+        _callFlash(venue, recipient, forkId, payload, Encoder.extraData(payload));
+    }
+
+    function _swapFlashVIP(FlashSwap venue, bytes calldata data, bytes calldata sig) internal {
+        // The token address is the only permit field with ABI padding. Check it before
+        // copying the four permit words from calldata.
+        (address recipient,) = abi.decode(data, (address, IERC20));
+        ISignatureTransfer.PermitTransferFrom calldata permit;
+        assembly ("memory-safe") {
+            permit := add(0x20, data.offset)
+        }
+        uint8 forkId;
+        uint256 offset = 5 * 32;
+        if (_hasForkId(venue)) {
+            forkId = abi.decode(data[offset:], (uint8));
+            offset = 6 * 32;
+        }
+        (bool feeOnTransfer, uint256 hashMul, uint256 hashMod, uint256 fillsOffset) =
+            abi.decode(data[offset:], (bool, uint256, uint256, uint256));
+        // Relayers supply the signature separately. Direct actions include its offset before the minimum.
+        bytes calldata tail = data[offset + 4 * 32:];
+        uint256 amountOutMin;
+        uint256 sigOffset;
+        if (_hasMetaTxn()) {
+            amountOutMin = abi.decode(tail, (uint256));
+        } else {
+            (sigOffset, amountOutMin) = abi.decode(tail, (uint256, uint256));
+        }
+        bytes calldata fills = _actionBytes(data, fillsOffset);
+        if (!_hasMetaTxn()) {
+            sig = _actionBytes(data, sigOffset);
+        }
+        bytes memory payload = Encoder.encodeVIPCalldata(
+            _unlockSelector(venue),
+            recipient,
+            feeOnTransfer,
+            hashMul,
+            hashMod,
+            fills,
+            permit,
+            sig,
+            _isForwarded(),
+            amountOutMin,
+            venue == FlashSwap.PancakeInfinity ? _FORK_ID_LENGTH : 0
+        );
+        _callFlash(venue, recipient, forkId, payload, Encoder.extraDataVIP(payload));
+    }
+
+    function _callFlash(FlashSwap venue, address recipient, uint8 forkId, bytes memory payload, uint256 forkIdPtr)
+        private
+    {
+        if (venue == FlashSwap.UniswapV4) {
+            _unlockUniswapV4(forkId, payload);
+        } else if (venue == FlashSwap.PancakeInfinity) {
+            _lockPancakeInfinity(forkId, payload, forkIdPtr);
+        } else if (venue == FlashSwap.BalancerV3) {
+            _unlockBalancerV3(recipient, payload);
+        } else {
+            _lockEkuboV3(payload);
+        }
     }
 
     function _uniV3ForkInfo(uint8 forkId)
@@ -228,6 +338,10 @@ abstract contract RobinHoodMixin is
             // This explicit return reduces deployed size
             return (factory, initHash, callbackSelector);
         }
+    }
+
+    function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
+        return IBalancerV3Vault(0xB055000fbE3cc9bDE7742C583a86cc6283E3fF85);
     }
 
     function _fluxSwap() internal pure override returns (address) {
