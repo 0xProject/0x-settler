@@ -5,6 +5,7 @@ import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {SafeTransferLib} from "../vendor/SafeTransferLib.sol";
 import {SettlerAbstract} from "../SettlerAbstract.sol";
 import "./Constants.sol" as Constants;
+import {Ternary} from "../utils/Ternary.sol";
 
 interface IOFT {
     event OFTSent(
@@ -69,6 +70,7 @@ library FastLayerZeroOFT {
 abstract contract LayerZeroOFT is SettlerAbstract {
     using SafeTransferLib for IERC20;
     using FastLayerZeroOFT for address;
+    using Ternary for bool;
 
     /// @notice Bridge via LayerZero
     /// @param token The ERC20 token to bridge
@@ -102,7 +104,16 @@ abstract contract LayerZeroOFT is SettlerAbstract {
             nativeFee += updatedInputAmount;
         } else {
             _checkRecipient(address(this), oft, token);
+            uint256 quotedAmount;
+            assembly ("memory-safe") {
+                // `amountLD` field of the `IOFT.SendParam` argument (see the layout below)
+                let sendDataPtr := add(0x20, sendData)
+                quotedAmount := mload(add(0x40, add(mload(sendDataPtr), sendDataPtr)))
+            }
+            // 1:1 bridges must deliver the quoted amount exactly, so never send less than it. Above it, keep one
+            // wei so that the balance slot is not cleared.
             updatedInputAmount = token.fastSpendableBalance();
+            updatedInputAmount = (quotedAmount > updatedInputAmount).ternary(quotedAmount, updatedInputAmount);
             token.safeApproveIfBelow(oft, updatedInputAmount);
         }
 

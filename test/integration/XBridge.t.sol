@@ -189,6 +189,33 @@ contract XBridgeMainnetTest is XBridgeTestBase {
         _bridgeFromTaker(TSLAX, 1.234567890123456789e18, ARBITRUM_SELECTOR, "");
     }
 
+    function testBridgeExactQuotedAmount() public {
+        IXStock token = TSLAX;
+        uint256 amount = 1.234567890123456789e18;
+        _fund(token, amount);
+        // A transfer moves whole shares, so BridgeSettler can end up with slightly less than the
+        // taker sent. Quote exactly what it receives; the action must bridge all of it.
+        uint256 received = token.getUnderlyingAmountByShares(token.getSharesByUnderlyingAmount(amount));
+        uint256 fee = IXBridge(XBRIDGE).getDeliveryFeeCost(ARBITRUM_SELECTOR, recipient, address(token), received, "");
+        deal(address(this), fee);
+        uint256 custodySharesBefore = token.sharesOf(custody);
+
+        bytes memory sendCall =
+            abi.encodeCall(IXBridge.send, (ARBITRUM_SELECTOR, recipient, address(token), received, bytes("")));
+        bytes[] memory actions = ActionDataBuilder.build(
+            _getDefaultTransferFrom(address(token), amount),
+            abi.encodeCall(IBridgeSettlerActions.BRIDGE_TO_XBRIDGE, (LibBytes.popSelector(bytes.concat(sendCall))))
+        );
+
+        vm.expectCall(XBRIDGE, fee, sendCall);
+        _exec(token, amount, fee, actions);
+
+        assertEq(token.sharesOf(address(bridgeSettler)), 0, "BridgeSettler kept part of the quoted amount");
+        assertEq(
+            token.sharesOf(custody) - custodySharesBefore, token.getSharesByUnderlyingAmount(amount), "custody shares"
+        );
+    }
+
     function testBridgeMultiplierBelowOne() public {
         assertEq(ENHAX.multiplier(), 0.1e18);
         _bridgeFromTaker(ENHAX, 12.345678901234567891e18, ARBITRUM_SELECTOR, "");

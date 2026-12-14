@@ -116,6 +116,35 @@ contract CCIPTest is BridgeSettlerIntegrationTest {
         );
     }
 
+    function testBridgeUsdcExactQuotedAmount() public {
+        uint256 amount = 1000e6; // 1000 USDC (6 decimals)
+
+        // Quote the whole balance; the action must bridge it without keeping one wei back
+        IRouterClient.EVM2AnyMessage memory message = _prepareMessage(address(USDC), amount);
+        uint256 fee = IRouterClient(CCIP_ROUTER).getFee(ARBITRUM_SELECTOR, message);
+        uint256 usdcSupplyBefore = USDC.totalSupply();
+
+        bytes[] memory bridgeActions = ActionDataBuilder.build(
+            _getDefaultTransferFrom(address(USDC), amount),
+            abi.encodeCall(
+                IBridgeSettlerActions.BRIDGE_TO_CCIP,
+                (CCIP_ROUTER, abi.encodeCall(IRouterClient.ccipSend, (ARBITRUM_SELECTOR, message)).popSelector())
+            )
+        );
+
+        vm.expectCall(CCIP_ROUTER, fee, abi.encodeCall(IRouterClient.ccipSend, (ARBITRUM_SELECTOR, message)));
+        ALLOWANCE_HOLDER.exec{value: fee}(
+            address(bridgeSettler),
+            address(USDC),
+            amount,
+            payable(address(bridgeSettler)),
+            abi.encodeCall(bridgeSettler.execute, (bridgeActions, bytes32(0)))
+        );
+
+        assertEq(USDC.balanceOf(address(bridgeSettler)), 0, "BridgeSettler kept part of the quoted amount");
+        assertEq(USDC.totalSupply(), usdcSupplyBefore - amount, "USDC supply should have decreased by quoted amount");
+    }
+
     function testBridgeUsdcToBase() public {
         uint256 amount = 500e6; // 500 USDC (6 decimals)
 
