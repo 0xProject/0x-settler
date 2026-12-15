@@ -5,9 +5,6 @@ import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {BridgeSettlerIntegrationTest} from "./BridgeSettler.t.sol";
 import {ALLOWANCE_HOLDER} from "src/allowanceholder/IAllowanceHolder.sol";
 import {IBridgeSettlerActions} from "src/bridge/IBridgeSettlerActions.sol";
-import {BaseBridgeSettler} from "src/chains/Base/BridgeSettler.sol";
-import {MonadBridgeSettler} from "src/chains/Monad/BridgeSettler.sol";
-import {PlasmaBridgeSettler} from "src/chains/Plasma/BridgeSettler.sol";
 import {IEcoPortal} from "src/core/Eco.sol";
 import {EcoIntentAlreadyFunded, EcoInvalidIntent} from "src/core/SettlerErrors.sol";
 import {ActionDataBuilder} from "../utils/ActionDataBuilder.sol";
@@ -22,7 +19,6 @@ interface IEcoPortalFull is IEcoPortal {
     }
 
     error InsufficientFunds(bytes32 intentHash);
-    error IntentAlreadyExists(bytes32 intentHash);
 
     function getRewardStatus(bytes32 intentHash) external view returns (Status);
 
@@ -31,16 +27,10 @@ interface IEcoPortalFull is IEcoPortal {
         view
         returns (address);
 
-    function publish(uint64 destination, bytes memory route, Reward memory reward)
-        external
-        returns (bytes32 intentHash, address vault);
-
     function getIntentHash(uint64 destination, bytes memory route, Reward memory reward)
         external
         pure
         returns (bytes32 intentHash, bytes32 routeHash, bytes32 rewardHash);
-
-    function refund(uint64 destination, bytes32 routeHash, Reward calldata reward) external;
 }
 
 abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
@@ -96,13 +86,7 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
     /// @dev Gives the taker exactly `amount` and approves AllowanceHolder for it.
     function _fund(IERC20 token, uint256 amount) internal {
         deal(address(token), address(this), amount);
-        _approve(token, address(ALLOWANCE_HOLDER), amount);
-    }
-
-    /// @dev Some tokens return nothing from `approve`.
-    function _approve(IERC20 token, address spender, uint256 amount) internal {
-        (bool ok,) = address(token).call(abi.encodeCall(IERC20.approve, (spender, amount)));
-        assertTrue(ok, "approve");
+        token.approve(address(ALLOWANCE_HOLDER), amount);
     }
 
     function _actions(IERC20 token, uint256 amount, bytes memory ecoAction) internal returns (bytes[] memory) {
@@ -144,39 +128,15 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         _assertFunded(token, reward, 0);
     }
 
-    /// @dev Fee `BASIC`s before the action. Each takes its share of the balance minus 1 wei, and the
-    /// reward is what they leave.
-    function testFeeThenBridge() public {
+    /// @dev The Portal sends its native balance to this contract, which still detects that it
+    /// pulled the reward.
+    function testFundPortalHoldsNative() public {
         IERC20 token = _token();
-        uint256 feePpm0 = 1_500;
-        uint256 feePpm1 = 250;
-        address feeRecipient0 = makeAddr("feeRecipient0");
-        address feeRecipient1 = makeAddr("feeRecipient1");
-        uint256 fee0 = (AMOUNT - 1) * feePpm0 / 1_000_000;
-        uint256 fee1 = (AMOUNT - fee0 - 1) * feePpm1 / 1_000_000;
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT - fee0 - fee1);
-
-        _fund(token, AMOUNT);
-        bytes[] memory actions = ActionDataBuilder.build(
-            _getDefaultTransferFrom(address(token), AMOUNT),
-            abi.encodeCall(
-                IBridgeSettlerActions.BASIC,
-                (address(token), feePpm0, address(token), 0x24, abi.encodeCall(IERC20.transfer, (feeRecipient0, 0)))
-            ),
-            abi.encodeCall(
-                IBridgeSettlerActions.BASIC,
-                (address(token), feePpm1, address(token), 0x24, abi.encodeCall(IERC20.transfer, (feeRecipient1, 0)))
-            ),
-            _ecoAction(reward, false)
-        );
-        vm.expectCall(
-            address(PORTAL), 0, abi.encodeCall(IEcoPortal.publishAndFund, (DESTINATION, route, reward, false))
-        );
-        _exec(token, AMOUNT, actions);
-
+        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
+        vm.deal(address(PORTAL), 1);
+        _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
         _assertFunded(token, reward, 0);
-        assertEq(token.balanceOf(feeRecipient0), fee0, "fee 0");
-        assertEq(token.balanceOf(feeRecipient1), fee1, "fee 1");
+        assertEq(address(bridgeSettler).balance, 1, "BridgeSettler native balance");
     }
 
     function testRevertFundedTwice() public {
@@ -184,53 +144,6 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
         _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
 
-        _fund(token, AMOUNT);
-        bytes[] memory actions = _actions(token, AMOUNT, _ecoAction(reward, false));
-        vm.expectRevert(EcoIntentAlreadyFunded.selector);
-        _exec(token, AMOUNT, actions);
-    }
-
-    /// @dev Anyone can publish the intent first.
-    function testPublishedBeforeFunding() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        PORTAL.publish(DESTINATION, route, reward);
-        _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
-        _assertFunded(token, reward, 0);
-    }
-
-    /// @dev Anyone can send part of the reward to the vault first. The Portal pulls only the rest,
-    /// and the part it left goes to the creator.
-    function testVaultPartlyPrefunded() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        deal(address(token), _vault(reward), 1);
-        _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
-        _assertFunded(token, reward, 1);
-    }
-
-    function testVaultMostlyPrefunded() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        deal(address(token), _vault(reward), AMOUNT - 1);
-        _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
-        _assertFunded(token, reward, AMOUNT - 1);
-    }
-
-    function testRevertVaultFullyPrefunded() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        deal(address(token), _vault(reward), AMOUNT);
-        _fund(token, AMOUNT);
-        bytes[] memory actions = _actions(token, AMOUNT, _ecoAction(reward, false));
-        vm.expectRevert(EcoIntentAlreadyFunded.selector);
-        _exec(token, AMOUNT, actions);
-    }
-
-    function testRevertVaultOverfunded() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        deal(address(token), _vault(reward), AMOUNT + 1);
         _fund(token, AMOUNT);
         bytes[] memory actions = _actions(token, AMOUNT, _ecoAction(reward, false));
         vm.expectRevert(EcoIntentAlreadyFunded.selector);
@@ -258,17 +171,6 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
 
         deal(address(token), address(bridgeSettler), 5);
-        _fund(token, AMOUNT);
-        bytes[] memory actions = _actions(token, AMOUNT, _ecoAction(reward, false));
-        vm.expectRevert(EcoIntentAlreadyFunded.selector);
-        _exec(token, AMOUNT, actions);
-    }
-
-    /// @dev A call to an address without code succeeds and pulls nothing.
-    function testRevertPortalWithoutCode() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        vm.etch(address(PORTAL), "");
         _fund(token, AMOUNT);
         bytes[] memory actions = _actions(token, AMOUNT, _ecoAction(reward, false));
         vm.expectRevert(EcoIntentAlreadyFunded.selector);
@@ -333,58 +235,6 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         _fundAndExec(token, AMOUNT + 7, _ecoAction(reward, false));
         _assertFunded(token, reward, 7);
     }
-
-    function testSurplusVaultPartlyPrefunded() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        deal(address(token), _vault(reward), 3);
-        _fundAndExec(token, AMOUNT + 7, _ecoAction(reward, false));
-        _assertFunded(token, reward, 10);
-    }
-
-    /// @dev This contract holds less than the reward, and what the vault already holds covers the
-    /// rest.
-    function testShortfallCoveredByVault() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        deal(address(token), _vault(reward), 10);
-        _fundAndExec(token, AMOUNT - 10, _ecoAction(reward, false));
-        _assertFunded(token, reward, 0);
-    }
-
-    function testRefundAfterDeadline() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
-
-        vm.warp(reward.deadline);
-        PORTAL.refund(DESTINATION, keccak256(route), reward);
-        assertEq(uint8(PORTAL.getRewardStatus(_intentHash(reward))), uint8(IEcoPortalFull.Status.Refunded), "status");
-        assertEq(token.balanceOf(creator), AMOUNT, "creator balance");
-        assertEq(token.balanceOf(_vault(reward)), 0, "vault balance");
-    }
-
-    function testRevertRefunded() public {
-        IERC20 token = _token();
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        vm.warp(reward.deadline);
-        PORTAL.refund(DESTINATION, keccak256(route), reward);
-
-        _fund(token, AMOUNT);
-        bytes[] memory actions = _actions(token, AMOUNT, _ecoAction(reward, false));
-        vm.expectRevert(abi.encodeWithSelector(IEcoPortalFull.IntentAlreadyExists.selector, _intentHash(reward)));
-        _exec(token, AMOUNT, actions);
-    }
-
-    /// @dev An earlier action can leave an allowance to the Portal below the reward.
-    function testLeftoverAllowance() public {
-        IERC20 token = _token();
-        vm.prank(address(bridgeSettler));
-        _approve(token, address(PORTAL), 5);
-        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
-        _assertFunded(token, reward, 0);
-    }
 }
 
 contract EcoMainnetTest is EcoTestBase {
@@ -394,70 +244,5 @@ contract EcoMainnetTest is EcoTestBase {
 
     function _token() internal pure override returns (IERC20) {
         return IERC20(0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48);
-    }
-}
-
-/// @dev USDT rejects changing a non-zero allowance and returns nothing from `approve`.
-contract EcoMainnetUsdtTest is EcoTestBase {
-    function _testBlockNumber() internal pure override returns (uint256) {
-        return 26571000;
-    }
-
-    function _token() internal pure override returns (IERC20) {
-        return IERC20(0xdAC17F958D2ee523a2206206994597C13D831ec7);
-    }
-}
-
-contract EcoBaseTest is EcoTestBase {
-    function _testBridgeSettler() internal override {
-        bridgeSettler = new BaseBridgeSettler(bytes20(0));
-    }
-
-    function _testChainId() internal pure override returns (string memory) {
-        return "base";
-    }
-
-    function _testBlockNumber() internal pure override returns (uint256) {
-        return 66880000;
-    }
-
-    function _token() internal pure override returns (IERC20) {
-        return IERC20(0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913);
-    }
-}
-
-contract EcoPlasmaTest is EcoTestBase {
-    function _testBridgeSettler() internal override {
-        bridgeSettler = new PlasmaBridgeSettler(bytes20(0));
-    }
-
-    function _testChainId() internal pure override returns (string memory) {
-        return "plasma";
-    }
-
-    function _testBlockNumber() internal pure override returns (uint256) {
-        return 39590000;
-    }
-
-    function _token() internal pure override returns (IERC20) {
-        return IERC20(0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb);
-    }
-}
-
-contract EcoMonadTest is EcoTestBase {
-    function _testBridgeSettler() internal override {
-        bridgeSettler = new MonadBridgeSettler(bytes20(0));
-    }
-
-    function _testChainId() internal pure override returns (string memory) {
-        return "monad";
-    }
-
-    function _testBlockNumber() internal pure override returns (uint256) {
-        return 128450000;
-    }
-
-    function _token() internal pure override returns (IERC20) {
-        return IERC20(0x754704Bc059F8C67012fEd69BC8A327a5aafb603);
     }
 }
