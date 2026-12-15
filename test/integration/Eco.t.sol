@@ -58,6 +58,7 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         vm.deal(address(bridgeSettler), 0);
         // The test contract's address can hold the token on a fork.
         deal(address(_token()), address(this), 0);
+        deal(address(_token()), creator, 0);
     }
 
     function _reward(IERC20 token, uint256 amount) internal view returns (IEcoPortal.Reward memory reward) {
@@ -111,15 +112,11 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
     struct Balances {
         uint256 vault;
         uint256 bridgeSettler;
-        uint256 creator;
     }
 
     function _balances(IERC20 token, IEcoPortal.Reward memory reward) internal view returns (Balances memory) {
-        return Balances({
-            vault: token.balanceOf(_vault(reward)),
-            bridgeSettler: token.balanceOf(address(bridgeSettler)),
-            creator: token.balanceOf(creator)
-        });
+        return
+            Balances({vault: token.balanceOf(_vault(reward)), bridgeSettler: token.balanceOf(address(bridgeSettler))});
     }
 
     /// @dev The vault grew, BridgeSettler keeps at most one base unit, and everything BridgeSettler
@@ -133,7 +130,7 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         assertGt(afterwards.vault, before.vault, "vault balance");
         assertLe(afterwards.bridgeSettler, 1, "BridgeSettler balance");
         assertEq(
-            (afterwards.vault - before.vault) + (afterwards.creator - before.creator),
+            (afterwards.vault - before.vault) + token.balanceOf(creator),
             before.bridgeSettler + sold - afterwards.bridgeSettler,
             "token conservation"
         );
