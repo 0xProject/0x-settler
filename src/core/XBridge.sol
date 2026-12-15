@@ -4,7 +4,6 @@ pragma solidity ^0.8.25;
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {SafeTransferLib} from "../vendor/SafeTransferLib.sol";
 import {SettlerAbstract} from "../SettlerAbstract.sol";
-import {Ternary} from "../utils/Ternary.sol";
 
 /// @dev Mirrors the relevant subset of Backed's xBridge implementation `BackedCCIPReceiver`
 /// (https://etherscan.io/address/0x950570caBf0bBba2B502f1E453D0062CD505E5FE#code).
@@ -30,7 +29,6 @@ interface IXBridge {
 /// @notice BridgeSettler integration for xStocks through Backed's xBridge
 abstract contract XBridge is SettlerAbstract {
     using SafeTransferLib for IERC20;
-    using Ternary for bool;
 
     /// @notice xBridge proxy, the same address on every chain where xBridge is deployed
     /// (https://docs.xstocks.fi/developers/bridge)
@@ -54,10 +52,7 @@ abstract contract XBridge is SettlerAbstract {
             quotedAmount := mload(add(0x80, sendData))
         }
 
-        // 1:1 bridges must deliver the quoted amount exactly, so never send less than it. Above it, keep one
-        // wei so that the balance slot is not cleared.
-        uint256 amount = token.fastSpendableBalance();
-        amount = (quotedAmount > amount).ternary(quotedAmount, amount);
+        uint256 amount = token.fastTokenBalanceCapped(quotedAmount);
         token.safeApproveIfBelow(XBRIDGE, amount);
 
         assembly ("memory-safe") {

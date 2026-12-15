@@ -4,7 +4,6 @@ pragma solidity ^0.8.25;
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {SafeTransferLib} from "../vendor/SafeTransferLib.sol";
 import {SettlerAbstract} from "../SettlerAbstract.sol";
-import {Ternary} from "../utils/Ternary.sol";
 
 /// @dev Interface for CCIP Router
 interface IRouterClient {
@@ -59,7 +58,6 @@ interface IOnRamp {
 /// @dev Handles ERC20 token bridging via CCIP with native token fee payment
 abstract contract CCIP is SettlerAbstract {
     using SafeTransferLib for IERC20;
-    using Ternary for bool;
 
     /// @notice Bridge ERC20 tokens via CCIP, paying fees in native token
     /// @param router The CCIP router address
@@ -127,10 +125,7 @@ abstract contract CCIP is SettlerAbstract {
         assembly ("memory-safe") {
             quotedAmount := mload(add(0x40, tokenAmountsPtr))
         }
-        // 1:1 bridges must deliver the quoted amount exactly, so never send less than it. Above it, keep one
-        // wei so that the balance slot is not cleared.
-        uint256 amount = token.fastSpendableBalance();
-        amount = (quotedAmount > amount).ternary(quotedAmount, amount);
+        uint256 amount = token.fastTokenBalanceCapped(quotedAmount);
         token.safeApproveIfBelow(router, amount);
 
         assembly ("memory-safe") {
