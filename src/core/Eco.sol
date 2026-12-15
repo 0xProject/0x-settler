@@ -109,16 +109,16 @@ abstract contract Eco is SettlerAbstract {
         }
 
         uint256 left = token.fastBalanceOf(address(this));
-        // Nothing was pulled when this contract holds no less of the token and received all of the
-        // Portal's native.
-        if ((left >= before).and(address(this).balance == nativeBefore + portalNative)) {
-            assembly ("memory-safe") {
-                mstore(0x00, 0x6975eed0) // selector for `EcoIntentAlreadyFunded()`
-                revert(0x1c, 0x04)
+        unchecked {
+            // Nothing was pulled when this contract holds no less of the token and received all of
+            // the Portal's native.
+            if ((left >= before).and(address(this).balance == nativeBefore + portalNative)) {
+                assembly ("memory-safe") {
+                    mstore(0x00, 0x6975eed0) // selector for `EcoIntentAlreadyFunded()`
+                    revert(0x1c, 0x04)
+                }
             }
-        }
-        if (left > 1) {
-            unchecked {
+            if (left > 1) {
                 token.safeTransfer(creator, left - 1);
             }
         }
