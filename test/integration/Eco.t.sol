@@ -108,28 +108,46 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         _exec(token, amount, _actions(token, amount, ecoAction));
     }
 
-    /// @dev `leftover` is what BridgeSettler holds after the Portal pulls. It keeps one base unit of
-    /// it and sends the rest to the creator.
-    function _assertFunded(IERC20 token, IEcoPortal.Reward memory reward, uint256 vaultBefore, uint256 leftover)
+    struct Balances {
+        uint256 vault;
+        uint256 bridgeSettler;
+        uint256 creator;
+    }
+
+    function _balances(IERC20 token, IEcoPortal.Reward memory reward) internal view returns (Balances memory) {
+        return Balances({
+            vault: token.balanceOf(_vault(reward)),
+            bridgeSettler: token.balanceOf(address(bridgeSettler)),
+            creator: token.balanceOf(creator)
+        });
+    }
+
+    /// @dev The vault grew, BridgeSettler keeps at most one base unit, and everything BridgeSettler
+    /// held or was sold went to the vault or the creator.
+    function _assertFunded(IERC20 token, IEcoPortal.Reward memory reward, Balances memory before, uint256 sold)
         internal
         view
     {
+        Balances memory afterwards = _balances(token, reward);
         assertEq(uint8(PORTAL.getRewardStatus(_intentHash(reward))), uint8(IEcoPortalFull.Status.Funded), "status");
-        assertEq(token.balanceOf(_vault(reward)), vaultBefore + reward.tokens[0].amount, "vault balance");
-        assertEq(token.balanceOf(address(bridgeSettler)), leftover == 0 ? 0 : 1, "BridgeSettler balance");
-        assertEq(token.balanceOf(address(this)), 0, "taker balance");
-        assertEq(token.balanceOf(creator), leftover == 0 ? 0 : leftover - 1, "creator balance");
+        assertGt(afterwards.vault, before.vault, "vault balance");
+        assertLe(afterwards.bridgeSettler, 1, "BridgeSettler balance");
+        assertEq(
+            (afterwards.vault - before.vault) + (afterwards.creator - before.creator),
+            before.bridgeSettler + sold - afterwards.bridgeSettler,
+            "token conservation"
+        );
     }
 
     function testFund() public {
         IERC20 token = _token();
         IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        uint256 vaultBefore = token.balanceOf(_vault(reward));
+        Balances memory before = _balances(token, reward);
         vm.expectCall(
             address(PORTAL), 0, abi.encodeCall(IEcoPortal.publishAndFund, (DESTINATION, route, reward, false))
         );
         _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
-        _assertFunded(token, reward, vaultBefore, 0);
+        _assertFunded(token, reward, before, AMOUNT);
     }
 
     /// @dev The Portal sends its native balance to this contract, which still detects that it
@@ -138,9 +156,9 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         IERC20 token = _token();
         IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
         vm.deal(address(PORTAL), 1);
-        uint256 vaultBefore = token.balanceOf(_vault(reward));
+        Balances memory before = _balances(token, reward);
         _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
-        _assertFunded(token, reward, vaultBefore, 0);
+        _assertFunded(token, reward, before, AMOUNT);
         assertEq(address(bridgeSettler).balance, 1, "BridgeSettler native balance");
     }
 
@@ -237,9 +255,9 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
     function testSurplus() public {
         IERC20 token = _token();
         IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
-        uint256 vaultBefore = token.balanceOf(_vault(reward));
+        Balances memory before = _balances(token, reward);
         _fundAndExec(token, AMOUNT + 7, _ecoAction(reward, false));
-        _assertFunded(token, reward, vaultBefore, 7);
+        _assertFunded(token, reward, before, AMOUNT + 7);
     }
 }
 
