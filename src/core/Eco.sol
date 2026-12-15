@@ -42,8 +42,7 @@ abstract contract Eco is SettlerAbstract {
     /// @dev The amount is fixed by the signed intent, so it can't be set to this contract's
     /// balance. Without partial funding, the Portal pulls what the intent's vault lacks of the
     /// reward or reverts. It pulls nothing when the intent is already funded or its vault already
-    /// holds the reward, and then this reverts so the taker keeps what they sold. If the Portal
-    /// held native before the call, this can't tell and sends what is left to the creator instead.
+    /// holds the reward, and then this reverts so the taker keeps what they sold.
     /// @param publishAndFundData Encoded call to `IEcoPortal.publishAndFund` without selector
     function bridgeToEco(bytes memory publishAndFundData) internal {
         IERC20 token;
@@ -56,34 +55,40 @@ abstract contract Eco is SettlerAbstract {
             // +0x40: offset to route
             // +0x60: offset to reward          <- follow
             // +0x80: allowPartial              <- check
-            let reward := add(add(0x20, publishAndFundData), mload(add(0x60, publishAndFundData)))
-            // `IEcoPortal.Reward` layout at `reward`:
+            let allowPartial := mload(add(0x80, publishAndFundData))
+            let rewardOffset := mload(add(0x60, publishAndFundData))
+            let rewardPtr := add(add(0x20, publishAndFundData), rewardOffset)
+            // `IEcoPortal.Reward` layout at `rewardPtr`:
             // +0x00: deadline
             // +0x20: creator                   <- read
             // +0x40: prover
             // +0x60: nativeAmount              <- check
             // +0x80: offset to tokens          <- follow
-            let tokens := add(reward, mload(add(0x80, reward)))
-            // `IEcoPortal.TokenAmount[]` layout at `tokens`:
+            let nativeAmount := mload(add(0x60, rewardPtr))
+            let tokensOffset := mload(add(0x80, rewardPtr))
+            let tokensPtr := add(rewardPtr, tokensOffset)
+            // `IEcoPortal.TokenAmount[]` layout at `tokensPtr`:
             // +0x00: length                    <- check
             // +0x20: tokens[0].token           <- read
             // +0x40: tokens[0].amount          <- read
-            if or(or(mload(add(0x80, publishAndFundData)), mload(add(0x60, reward))), xor(0x01, mload(tokens))) {
+            let tokensLength := mload(tokensPtr)
+            if or(or(allowPartial, nativeAmount), xor(0x01, tokensLength)) {
                 mstore(0x00, 0x68898c24) // selector for `EcoInvalidIntent()`
                 revert(0x1c, 0x04)
             }
             // Dirty upper bits in `creator` and `token` and out of bounds offsets aren't checked. The
             // Portal's ABI decoder rejects them.
-            creator := mload(add(0x20, reward))
-            token := mload(add(0x20, tokens))
-            amount := mload(add(0x40, tokens))
+            creator := mload(add(0x20, rewardPtr))
+            token := mload(add(0x20, tokensPtr))
+            amount := mload(add(0x40, tokensPtr))
         }
 
-        // The creator receives tokens from this contract here and from the vault on a refund.
+        // The creator receives tokens from this contract as a refund.
         _checkRecipient(address(this), creator, token);
         uint256 before = token.fastBalanceOf(address(this));
         // The Portal sends its native balance to the caller at the end of the call. Where the native
         // asset is also the reward token, that can hide what the Portal pulled.
+        uint256 nativeBefore = address(this).balance;
         uint256 portalNative = PORTAL.balance;
         token.safeApproveIfBelow(PORTAL, amount);
 
@@ -104,14 +109,18 @@ abstract contract Eco is SettlerAbstract {
         }
 
         uint256 left = token.fastBalanceOf(address(this));
-        if ((left == before).and(portalNative == 0)) {
+        // Nothing was pulled when this contract holds no less of the token and received all of the
+        // Portal's native.
+        if ((left >= before).and(address(this).balance == nativeBefore + portalNative)) {
             assembly ("memory-safe") {
                 mstore(0x00, 0x6975eed0) // selector for `EcoIntentAlreadyFunded()`
                 revert(0x1c, 0x04)
             }
         }
-        if (left != 0) {
-            token.safeTransfer(creator, left);
+        if (left > 1) {
+            unchecked {
+                token.safeTransfer(creator, left - 1);
+            }
         }
     }
 }

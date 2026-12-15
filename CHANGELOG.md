@@ -11,6 +11,11 @@
 
 ### Non-breaking changes
 
+* Add `BRIDGE_TO_ECO` action to BridgeSettler on Mainnet, Arbitrum, Arc, Base,
+  HyperEvm, Monad, Optimism, Plasma, Polygon, Unichain, and WorldChain for
+  bridging through Eco Routes intents. It funds the intent's reward and sends
+  what BridgeSettler has left of the reward token, minus one base unit, to the
+  intent's creator
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645
