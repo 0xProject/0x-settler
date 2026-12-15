@@ -86,8 +86,8 @@ abstract contract Eco is SettlerAbstract {
         // The creator receives tokens from this contract as a refund.
         _checkRecipient(address(this), creator, token);
         uint256 before = token.fastBalanceOf(address(this));
-        // The Portal sends its native balance to the caller at the end of the call. Where the native
-        // asset is also the reward token, that can hide what the Portal pulled.
+        // The Portal sends its native balance to the caller at the end of the call. On chains where the
+        // native asset is also the reward token, that can hide what the Portal pulled.
         uint256 nativeBefore = address(this).balance;
         uint256 portalNative = PORTAL.balance;
         token.safeApproveIfBelow(PORTAL, amount);
