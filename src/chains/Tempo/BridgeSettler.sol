@@ -47,7 +47,7 @@ contract TempoBridgeSettler is BridgeSettler, BlockTempoSystemContracts, Across,
         return true;
     }
 
-    function _payStargateV2Fee(address pool, uint256 nativeFee) internal override returns (uint256) {
+    function _handleStargateV2Fee(address pool, uint256 nativeFee) internal override returns (uint256) {
         // Tempo quotes nativeFee in LZD and requires msg.value == 0:
         // https://docs.layerzero.network/v2/developers/tempo/reference/stargate-ux
         LZ_ENDPOINT_DOLLAR.safeApproveIfBelow(pool, nativeFee);
