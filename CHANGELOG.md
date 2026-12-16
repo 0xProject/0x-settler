@@ -14,10 +14,6 @@
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645
-* Preserve the token's revert data when `BRIDGE_ERC20_TO_RELAY` fails on
-  Abstract, Arbitrum, Arc, Avalanche, Base, Bnb, Elysium, HyperEvm, Ink,
-  Linea, Mainnet, Monad, Optimism, Plasma, Polygon, RobinHood, Sepolia,
-  Tempo, Unichain, WorldChain, and XLayer
 
 ## 2026-12-09
 
