@@ -54,4 +54,21 @@ contract RelayTest is BridgeSettlerUnitTest, Utils {
 
         assertEq(token.balanceOf(to), amount, "Assets were not received");
     }
+
+    function testBridgeERC20PropagatesTransferRevert() public {
+        address to = makeAddr("to");
+        bytes32 requestId = keccak256("requestId - ERC20 transfer");
+        uint256 amount = 1000;
+        bytes memory reason = abi.encodeWithSignature("Error(string)", "token transfer refused");
+        bytes[] memory bridgeActions = ActionDataBuilder.build(
+            abi.encodeCall(IBridgeSettlerActions.BRIDGE_ERC20_TO_RELAY, (address(token), to, requestId))
+        );
+
+        deal(address(token), address(bridgeSettler), amount);
+        vm.mockCallRevert(
+            address(token), abi.encodePacked(abi.encodeCall(IERC20.transfer, (to, amount)), requestId), reason
+        );
+        vm.expectRevert(reason);
+        bridgeSettler.execute(bridgeActions, bytes32(0));
+    }
 }

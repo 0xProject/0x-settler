@@ -23,11 +23,10 @@ abstract contract Relay is SettlerAbstract {
             mstore(0x14, to)
             mstore(0x00, 0xa9059cbb000000000000000000000000) // selector for `transfer(address,uint256)` with `to`'s padding
 
-            // Similar to SafeTransferLib.safeTransfer
+            // The amount and request ID occupy all 32 bytes of the free memory pointer at 0x40.
             if iszero(call(gas(), token, 0x00, 0x10, 0x64, 0x00, 0x20)) {
-                let ptr_ := mload(0x40)
-                returndatacopy(ptr_, 0x00, returndatasize())
-                revert(ptr_, returndatasize())
+                returndatacopy(ptr, 0x00, returndatasize())
+                revert(ptr, returndatasize())
             }
             // We check that the call either returned exactly 1 [true] (can't just be non-zero
             // data), or had no return data.
