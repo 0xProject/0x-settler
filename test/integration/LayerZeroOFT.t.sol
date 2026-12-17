@@ -31,8 +31,8 @@ contract LayerZeroOFTEthereumTest is BridgeSettlerIntegrationTest {
         IOFT.SendParam memory sendParam = IOFT.SendParam({
             dstEid: uint32(30110), // ARBITRUM
             to: bytes32(uint256(uint160(makeAddr("recipient")))),
-            amountLD: amount,
-            minAmountLD: amount,
+            amountLD: amount - 1,
+            minAmountLD: amount - 1,
             extraOptions: bytes(""),
             composeMsg: bytes(""),
             oftCmd: bytes("")
@@ -52,7 +52,7 @@ contract LayerZeroOFTEthereumTest is BridgeSettlerIntegrationTest {
                 (address(USDT), oft, abi.encodeCall(IOFT.send, (sendParam, messagingFee, address(this))).popSelector())
             )
         );
-        sendParam.amountLD = amount;
+        sendParam.amountLD = amount - 1;
 
         deal(address(this), fee);
         uint256 balanceBefore = USDT.balanceOf(oft);
@@ -66,7 +66,51 @@ contract LayerZeroOFTEthereumTest is BridgeSettlerIntegrationTest {
         );
         uint256 balanceAfter = USDT.balanceOf(oft);
 
-        assertEq(balanceAfter - balanceBefore, amount, "Assets were not received");
+        assertEq(USDT.balanceOf(address(bridgeSettler)), 1);
+        assertEq(balanceAfter - balanceBefore, amount - 1, "Assets were not received");
+    }
+
+    function testBridgeERC20ExactQuotedAmount() public {
+        uint256 amount = 10000000;
+        deal(address(USDT), address(this), amount, true);
+        USDT.safeApprove(address(ALLOWANCE_HOLDER), amount);
+
+        // Quote the whole balance; the action must bridge it without keeping one wei back
+        IOFT.SendParam memory sendParam = IOFT.SendParam({
+            dstEid: uint32(30110), // ARBITRUM
+            to: bytes32(uint256(uint160(makeAddr("recipient")))),
+            amountLD: amount,
+            minAmountLD: amount,
+            extraOptions: bytes(""),
+            composeMsg: bytes(""),
+            oftCmd: bytes("")
+        });
+        (,, IOFT.OFTReceipt memory receipt) = IOFT(oft).quoteOFT(sendParam);
+        sendParam.minAmountLD = receipt.amountReceivedLD;
+        IOFT.MessagingFee memory messagingFee = IOFT(oft).quoteSend(sendParam, false);
+        uint256 fee = messagingFee.nativeFee;
+
+        bytes[] memory bridgeActions = ActionDataBuilder.build(
+            _getDefaultTransferFrom(address(USDT), amount),
+            abi.encodeCall(
+                IBridgeSettlerActions.BRIDGE_TO_LAYER_ZERO_OFT,
+                (address(USDT), oft, abi.encodeCall(IOFT.send, (sendParam, messagingFee, address(this))).popSelector())
+            )
+        );
+
+        deal(address(this), fee);
+        uint256 balanceBefore = USDT.balanceOf(oft);
+        vm.expectCall(oft, fee, abi.encodeCall(IOFT.send, (sendParam, messagingFee, address(this))));
+        ALLOWANCE_HOLDER.exec{value: fee}(
+            address(bridgeSettler),
+            address(USDT),
+            amount,
+            payable(address(bridgeSettler)),
+            abi.encodeCall(bridgeSettler.execute, (bridgeActions, bytes32(0)))
+        );
+
+        assertEq(USDT.balanceOf(address(bridgeSettler)), 0, "BridgeSettler kept part of the quoted amount");
+        assertEq(USDT.balanceOf(oft) - balanceBefore, amount, "Assets were not received");
     }
 }
 

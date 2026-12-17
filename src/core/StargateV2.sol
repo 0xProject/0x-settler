@@ -50,7 +50,7 @@ abstract contract StargateV2 is SettlerAbstract {
             nativeFee = value;
         } else {
             _checkRecipient(address(this), pool, token);
-            updatedInputAmount = token.fastBalanceOf(address(this));
+            updatedInputAmount = token.fastSpendableBalance();
             token.safeApproveIfBelow(pool, updatedInputAmount);
         }
 

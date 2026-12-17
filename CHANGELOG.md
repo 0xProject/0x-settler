@@ -11,6 +11,21 @@
 
 ### Non-breaking changes
 
+* The following BridgeSettler actions reserve one base unit when deriving an
+  amount from the contract's ERC-20 balance:
+  * `BRIDGE_ERC20_TO_ACROSS`
+  * `BRIDGE_ERC20_TO_MAYAN`
+  * `BRIDGE_ERC20_TO_RELAY`
+  * `BRIDGE_TO_DEBRIDGE`
+  * `BRIDGE_TO_NUCLEUS_TELLER`
+  * `BRIDGE_TO_STARGATE_V2`
+  * `DEPOSIT_AND_BRIDGE_TO_NUCLEUS_TELLER`
+* The following BridgeSettler actions bridge the amount encoded in their
+  calldata or the contract's ERC-20 balance minus one base unit, whichever is
+  greater:
+  * `BRIDGE_TO_CCIP`
+  * `BRIDGE_TO_LAYER_ZERO_OFT`
+  * `BRIDGE_TO_XBRIDGE`
 * Add `BRIDGE_TO_STARGATE_V2` action to BridgeSettler on Tempo with
   LZD messaging fees
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`

@@ -34,24 +34,25 @@ abstract contract XBridge is SettlerAbstract {
     /// (https://docs.xstocks.fi/developers/bridge)
     address private constant XBRIDGE = 0x9eC0e4A4c411493773E01e2ABF4D42395788846b;
 
-    /// @notice Bridge this contract's whole balance of the xStock through xBridge, paying fees in
-    /// native token
+    /// @notice Bridge this contract's xStock through xBridge, paying fees in native token
     /// @param sendData Encoded call to `IXBridge.send` without selector
     function bridgeToXBridge(bytes memory sendData) internal {
         IERC20 token;
+        uint256 quotedAmount;
         assembly ("memory-safe") {
             // sendData layout in memory:
             // +0x00: bytes length
             // +0x20: destinationChainSelector
             // +0x40: tokenReceiver
             // +0x60: token                     <- read
-            // +0x80: amount                    <- override
+            // +0x80: amount                    <- read and override
             // +0xa0: offset to chainSpecificArgs
             // Dirty upper bits in `token` aren't masked; xBridge's ABI decoder rejects them.
             token := mload(add(0x60, sendData))
+            quotedAmount := mload(add(0x80, sendData))
         }
 
-        uint256 amount = token.fastBalanceOf(address(this));
+        uint256 amount = token.fastTokenBalanceCapped(quotedAmount);
         token.safeApproveIfBelow(XBRIDGE, amount);
 
         assembly ("memory-safe") {
