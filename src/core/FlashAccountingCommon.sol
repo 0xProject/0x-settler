@@ -377,9 +377,8 @@ library Encoder {
     uint256 private constant _EXTRA_DATA_OFFSET = 212;
     uint256 private constant _EXTRA_DATA_OFFSET_VIP = 306;
 
-    /// `extraDataSize` uninitialized bytes are reserved between the header and the fills for the
-    /// caller to fill in; `extraData` locates them.
-    function encode(
+    // The gap before the fills holds venue-specific data such as the Pancake Infinity fork ID.
+    function _encodeHeader(
         uint256 unlockSelector,
         address recipient,
         IERC20 sellToken,
@@ -387,10 +386,10 @@ library Encoder {
         bool feeOnTransfer,
         uint256 hashMul,
         uint256 hashMod,
-        bytes memory fills,
+        uint256 pathLen,
         uint256 amountOutMin,
         uint256 extraDataSize
-    ) internal view returns (bytes memory data) {
+    ) private view returns (bytes memory data) {
         hashMul *= 96;
         hashMod *= 96;
         if ((ppm > Constants.BASIS).or(amountOutMin >> 128 != 0).or(hashMul >> 128 != 0).or(hashMod >> 128 != 0)) {
@@ -398,9 +397,6 @@ library Encoder {
         }
         assembly ("memory-safe") {
             data := mload(0x40)
-
-            let pathLen := mload(fills)
-            mcopy(add(add(_EXTRA_DATA_OFFSET, extraDataSize), data), add(0x20, fills), pathLen)
 
             mstore(add(0xb4, data), ppm)
             mstore(add(0xb1, data), sellToken)
@@ -421,21 +417,78 @@ library Encoder {
         }
     }
 
-    /// `extraDataSize` uninitialized bytes are reserved between the header and the fills for the
-    /// caller to fill in; `extraDataVIP` locates them.
-    function encodeVIP(
+    function encode(
+        uint256 unlockSelector,
+        address recipient,
+        IERC20 sellToken,
+        uint256 ppm,
+        bool feeOnTransfer,
+        uint256 hashMul,
+        uint256 hashMod,
+        bytes memory fills,
+        uint256 amountOutMin,
+        uint256 extraDataSize
+    ) internal view returns (bytes memory data) {
+        data = _encodeHeader(
+            unlockSelector,
+            recipient,
+            sellToken,
+            ppm,
+            feeOnTransfer,
+            hashMul,
+            hashMod,
+            fills.length,
+            amountOutMin,
+            extraDataSize
+        );
+        assembly ("memory-safe") {
+            let ptr := add(add(_EXTRA_DATA_OFFSET, extraDataSize), data)
+            mcopy(ptr, add(0x20, fills), mload(fills))
+        }
+    }
+
+    function encodeCalldata(
+        uint256 unlockSelector,
+        address recipient,
+        IERC20 sellToken,
+        uint256 ppm,
+        bool feeOnTransfer,
+        uint256 hashMul,
+        uint256 hashMod,
+        bytes calldata fills,
+        uint256 amountOutMin,
+        uint256 extraDataSize
+    ) internal view returns (bytes memory data) {
+        data = _encodeHeader(
+            unlockSelector,
+            recipient,
+            sellToken,
+            ppm,
+            feeOnTransfer,
+            hashMul,
+            hashMod,
+            fills.length,
+            amountOutMin,
+            extraDataSize
+        );
+        assembly ("memory-safe") {
+            let ptr := add(add(_EXTRA_DATA_OFFSET, extraDataSize), data)
+            calldatacopy(ptr, fills.offset, fills.length)
+        }
+    }
+
+    function _encodeVIPHeader(
         uint256 unlockSelector,
         address recipient,
         bool feeOnTransfer,
         uint256 hashMul,
         uint256 hashMod,
-        bytes memory fills,
-        ISignatureTransfer.PermitTransferFrom memory permit,
-        bytes memory sig,
+        uint256 pathLen,
+        uint256 sigLen,
         bool isForwarded,
         uint256 amountOutMin,
         uint256 extraDataSize
-    ) internal pure returns (bytes memory data) {
+    ) private pure returns (bytes memory data) {
         hashMul *= 96;
         hashMod *= 96;
         if ((amountOutMin >> 128 != 0).or(hashMul >> 128 != 0).or(hashMod >> 128 != 0)) {
@@ -444,29 +497,12 @@ library Encoder {
         assembly ("memory-safe") {
             data := mload(0x40)
 
-            let pathLen := mload(fills)
-            let sigLen := mload(sig)
-
-            {
-                let ptr := add(add(_EXTRA_DATA_OFFSET_VIP, extraDataSize), data)
-
-                // sig length as 3 bytes goes at the end of the callback
-                mstore(sub(add(sigLen, add(pathLen, ptr)), 0x1d), sigLen)
-
-                // fills go at the end of the header
-                mcopy(ptr, add(0x20, fills), pathLen)
-                ptr := add(pathLen, ptr)
-
-                // signature comes after the fills
-                mcopy(ptr, add(0x20, sig), sigLen)
-                ptr := add(sigLen, ptr)
-
-                mstore(0x40, add(0x03, ptr))
-            }
-
+            // The final three bytes hold the signature length. The copies below overwrite the preceding bytes.
+            let ptr := add(add(_EXTRA_DATA_OFFSET_VIP, extraDataSize), data)
+            let end := add(add(ptr, pathLen), sigLen)
+            mstore(sub(end, 0x1d), sigLen)
+            mstore(0x40, add(0x03, end))
             mstore8(add(0x131, data), lt(0x00, isForwarded))
-            mcopy(add(0xf1, data), add(0x20, permit), 0x40)
-            mcopy(add(0xb1, data), mload(permit), 0x40) // aliases `payer` on purpose
             mstore(add(0x9d, data), 0x00) // payer
             // feeOnTransfer (1 byte)
 
@@ -480,6 +516,75 @@ library Encoder {
             mstore(data, add(add(0x115, add(pathLen, sigLen)), extraDataSize))
 
             mstore8(add(0xa8, data), lt(0x00, feeOnTransfer))
+        }
+    }
+
+    function encodeVIP(
+        uint256 unlockSelector,
+        address recipient,
+        bool feeOnTransfer,
+        uint256 hashMul,
+        uint256 hashMod,
+        bytes memory fills,
+        ISignatureTransfer.PermitTransferFrom memory permit,
+        bytes memory sig,
+        bool isForwarded,
+        uint256 amountOutMin,
+        uint256 extraDataSize
+    ) internal pure returns (bytes memory data) {
+        data = _encodeVIPHeader(
+            unlockSelector,
+            recipient,
+            feeOnTransfer,
+            hashMul,
+            hashMod,
+            fills.length,
+            sig.length,
+            isForwarded,
+            amountOutMin,
+            extraDataSize
+        );
+        assembly ("memory-safe") {
+            let ptr := add(add(_EXTRA_DATA_OFFSET_VIP, extraDataSize), data)
+            mcopy(ptr, add(0x20, fills), mload(fills))
+            mcopy(add(ptr, mload(fills)), add(0x20, sig), mload(sig))
+            mcopy(add(0xf1, data), add(0x20, permit), 0x40)
+            // Only the low 20 bytes of the token word belong in the payload. Its padding overlaps the payer.
+            mcopy(add(0xbd, data), add(0x0c, mload(permit)), 0x34)
+        }
+    }
+
+    function encodeVIPCalldata(
+        uint256 unlockSelector,
+        address recipient,
+        bool feeOnTransfer,
+        uint256 hashMul,
+        uint256 hashMod,
+        bytes calldata fills,
+        ISignatureTransfer.PermitTransferFrom calldata permit,
+        bytes calldata sig,
+        bool isForwarded,
+        uint256 amountOutMin,
+        uint256 extraDataSize
+    ) internal pure returns (bytes memory data) {
+        data = _encodeVIPHeader(
+            unlockSelector,
+            recipient,
+            feeOnTransfer,
+            hashMul,
+            hashMod,
+            fills.length,
+            sig.length,
+            isForwarded,
+            amountOutMin,
+            extraDataSize
+        );
+        assembly ("memory-safe") {
+            let ptr := add(add(_EXTRA_DATA_OFFSET_VIP, extraDataSize), data)
+            calldatacopy(ptr, fills.offset, fills.length)
+            calldatacopy(add(ptr, fills.length), sig.offset, sig.length)
+            // The action decoder validates the token word. Its twelve padding bytes overlap the payer.
+            calldatacopy(add(0xbd, data), add(0x0c, permit), 0x74)
         }
     }
 

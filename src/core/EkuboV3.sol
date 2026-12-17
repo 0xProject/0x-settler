@@ -9,7 +9,6 @@ import {FastLogic} from "../utils/FastLogic.sol";
 import {Ternary} from "../utils/Ternary.sol";
 import {UnsafeMath} from "../utils/UnsafeMath.sol";
 import {Panic} from "../utils/Panic.sol";
-import {TooMuchSlippage, ZeroSellAmount} from "./SettlerErrors.sol";
 import "./Constants.sol" as Constants;
 import {CreditDebt, Encoder, NotePtr, NotesLib, State, Decoder, CompactTake} from "./FlashAccountingCommon.sol";
 
@@ -166,7 +165,6 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
     using FastLogic for bool;
     using Ternary for bool;
     using SafeTransferLib for IERC20;
-    using NotesLib for NotesLib.Note[];
     using UnsafeEkuboCore for IEkuboCore;
 
     //// How to generate `fills` for Ekubo
@@ -228,16 +226,7 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
             amountOutMin,
             0
         );
-        bytes memory encodedBuyAmount = _setOperatorAndCall(
-            address(CORE), data, uint32(IEkuboCallbacks.locked_6416899205.selector), _ekuboLockCallbackV3
-        );
-        // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
-        assembly ("memory-safe") {
-            // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `locked_6416899205` and that `locked_6416899205` encoded the buy amount
-            // correctly.
-            buyAmount := mload(add(0x60, encodedBuyAmount))
-        }
+        return _lockEkuboV3(data);
     }
 
     function sellToEkuboV3VIP(
@@ -263,21 +252,22 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
             amountOutMin,
             0
         );
+        return _lockEkuboV3(data);
+    }
+
+    function _lockEkuboV3(bytes memory data) internal returns (uint256 buyAmount) {
         bytes memory encodedBuyAmount = _setOperatorAndCall(
             address(CORE), data, uint32(IEkuboCallbacks.locked_6416899205.selector), _ekuboLockCallbackV3
         );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
-            // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `locked_6416899205` and that `locked_6416899205` encoded the buy amount
-            // correctly.
+            // The core returns the bytes from our callback unchanged, including the encoded buy amount.
             buyAmount := mload(add(0x60, encodedBuyAmount))
         }
     }
 
     function _ekuboLockCallbackV3(bytes calldata data) private returns (bytes memory) {
-        // We know that our calldata is well-formed. Therefore, the first slot is ekubo lock id,
-        // second slot is 0x20 and third is the length of the strict ABIEncoded payload
+        // Ekubo prepends the lock ID to our encoded bytes, including their offset and length.
         assembly ("memory-safe") {
             data.length := calldataload(add(0x40, data.offset))
             data.offset := add(0x60, data.offset)
@@ -297,7 +287,6 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
             SafeTransferLib.safeTransferETH(payable(msg.sender), sellAmount);
             return sellAmount;
         } else {
-            // Initiate the payment
             IEkuboCore(msg.sender).unsafeStartPayments(sellToken);
 
             if (payer == address(this)) {
@@ -321,6 +310,8 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
     uint256 private constant _HOP_DATA_LENGTH = 48;
 
     function locked_6416899205(bytes calldata data) private returns (bytes memory) {
+        // Keep payment and refund logic in sync across BalancerV3, EkuboV3 and UniswapV4.
+        // Separate copies let the compiler use direct calls for each venue and save gas.
         address recipient;
         uint256 minBuyAmount;
         uint256 hashMul;
@@ -329,8 +320,6 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
         address payer;
         (data, recipient, minBuyAmount, hashMul, hashMod, feeOnTransfer, payer) = Decoder.decodeHeader(data);
 
-        // Set up `state` and `notes`. The other values are ancillary and might be used when we need
-        // to settle global sell token debt at the end of swapping.
         (
             bytes calldata newData,
             State state,
@@ -342,18 +331,15 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
         {
             NotePtr globalSell = state.globalSell();
             if (payer != address(this)) {
-                globalSell.setAmount(
-                    _permitToSellAmountCalldata(
-                        address(0) /* sentinel for `_msgSender()` */,
-                        permit
-                    )
-                );
+                // A zero owner selects the payer of the current transaction.
+                globalSell.setAmount(_permitToSellAmountCalldata(address(0), permit));
             }
             if (feeOnTransfer) {
                 globalSell.setAmount(
                     _ekuboPayV3(globalSell.token(), payer, globalSell.amount(), permit, isForwarded, sig)
                 );
             }
+            // Ekubo represents an exact input as a positive int128.
             if (globalSell.amount() >> 127 != 0) {
                 Panic.panic(Panic.ARITHMETIC_OVERFLOW);
             }
@@ -461,9 +447,6 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
             }
         }
 
-        // `data` has been consumed. All that remains is to settle out the net result of all the
-        // swaps. Any credit in any token other than `state.buy.token` will be swept to
-        // Settler. `state.buy.token` will be sent to `recipient`.
         {
             NotePtr globalSell = state.globalSell();
             (IERC20 globalSellToken, uint256 globalSellAmount) = (globalSell.token(), globalSell.amount());
@@ -473,9 +456,7 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
             uint256 globalBuyAmount =
                 CompactTake.take(state, notes, uint32(IEkuboCore.withdraw.selector), recipient, minBuyAmount);
             if (feeOnTransfer) {
-                // We've already transferred the sell token to the vault and
-                // `settle`'d. `globalSellAmount` is the verbatim credit in that token stored by the
-                // vault. We only need to handle the case of incomplete filling.
+                // The payer sent the entire input before the swap. A partial fill leaves a refund.
                 if (globalSellAmount != 0) {
                     address refundRecipient = payer == address(this) ? address(this) : _msgSender();
                     _checkRecipient(msg.sender, refundRecipient, globalSellToken);
@@ -484,10 +465,8 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
                     );
                 }
             } else {
-                // While `notes` records a credit value, the vault actually records a debt for the
-                // global sell token. We recover the exact amount of that debt and then pay it.
-                // `globalSellAmount` is _usually_ zero, but if it isn't it represents a partial
-                // fill. This subtraction recovers the actual debt recorded in the vault.
+                // A partial fill leaves unspent input. The subtraction is safe because no
+                // fill can buy the original input token.
                 uint256 debt;
                 unchecked {
                     debt = state.globalSellAmount() - globalSellAmount;
@@ -502,7 +481,6 @@ abstract contract EkuboV3 is SettlerSwapAbstract {
                 _ekuboPayV3(globalSellToken, payer, debt, permit, isForwarded, sig);
             }
 
-            // return abi.encode(globalBuyAmount);
             bytes memory returndata;
             assembly ("memory-safe") {
                 returndata := mload(0x40)

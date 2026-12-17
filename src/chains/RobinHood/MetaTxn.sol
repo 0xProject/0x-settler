@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.34;
 
-import {RobinHoodCommon} from "./Common.sol";
+import {
+    RobinHoodCommon,
+    FlashSwap,
+    FlashSwapBalancerV3,
+    FlashSwapEkuboV3,
+    FlashSwapUniswapV4,
+    FlashSwapPancakeInfinity
+} from "./Common.sol";
 import {SettlerMetaTxn} from "../../SettlerMetaTxn.sol";
 
-import {IERC20} from "@forge-std/interfaces/IERC20.sol";
-import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
 import {ISettlerActions} from "../../ISettlerActions.sol";
-
-import {FastLogic} from "../../utils/FastLogic.sol";
 
 // Solidity inheritance is stupid
 import {SettlerBase} from "../../SettlerBase.sol";
@@ -18,8 +21,6 @@ import {Permit2PaymentBase} from "../../core/Permit2Payment.sol";
 
 /// @custom:security-contact security@0x.org
 contract RobinHoodSettlerMetaTxn is SettlerMetaTxn, RobinHoodCommon {
-    using FastLogic for bool;
-
     constructor(bytes20 gitCommit) SettlerBase(gitCommit) {}
 
     function _dispatchVIP(uint256 action, bytes calldata data, bytes calldata sig)
@@ -31,45 +32,21 @@ contract RobinHoodSettlerMetaTxn is SettlerMetaTxn, RobinHoodCommon {
     {
         if (super._dispatchVIP(action, data, sig)) {
             return true;
-        } else if ((action == uint32(ISettlerActions.METATXN_UNISWAPV4_VIP.selector))
-            .or(action == uint32(ISettlerActions.METATXN_PANCAKE_INFINITY_VIP.selector))) {
-            (
-                address recipient,
-                ISignatureTransfer.PermitTransferFrom memory permit,
-                uint8 forkId,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                bytes memory fills,
-                uint256 amountOutMin
-            ) = abi.decode(
-                data, (address, ISignatureTransfer.PermitTransferFrom, uint8, bool, uint256, uint256, bytes, uint256)
-            );
+        }
 
-            if (action == uint32(ISettlerActions.METATXN_UNISWAPV4_VIP.selector)) {
-                sellToUniswapV4VIP(recipient, forkId, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
-            } else { // if (action == uint32(ISettlerActions.METATXN_PANCAKE_INFINITY_VIP.selector))
-                sellToPancakeInfinityVIP(
-                    recipient, forkId, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin
-                );
-            }
+        FlashSwap venue;
+        if (action == uint32(ISettlerActions.METATXN_UNISWAPV4_VIP.selector)) {
+            venue = FlashSwapUniswapV4;
+        } else if (action == uint32(ISettlerActions.METATXN_PANCAKE_INFINITY_VIP.selector)) {
+            venue = FlashSwapPancakeInfinity;
+        } else if (action == uint32(ISettlerActions.METATXN_BALANCERV3_VIP.selector)) {
+            venue = FlashSwapBalancerV3;
         } else if (action == uint32(ISettlerActions.METATXN_EKUBOV3_VIP.selector)) {
-            (
-                address recipient,
-                ISignatureTransfer.PermitTransferFrom memory permit,
-                bool feeOnTransfer,
-                uint256 hashMul,
-                uint256 hashMod,
-                bytes memory fills,
-                uint256 amountOutMin
-            ) = abi.decode(
-                data, (address, ISignatureTransfer.PermitTransferFrom, bool, uint256, uint256, bytes, uint256)
-            );
-
-            sellToEkuboV3VIP(recipient, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
+            venue = FlashSwapEkuboV3;
         } else {
             return false;
         }
+        _swapFlashVIP(venue, data, sig);
         return true;
     }
 

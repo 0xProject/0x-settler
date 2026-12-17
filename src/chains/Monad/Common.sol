@@ -6,7 +6,7 @@ import {Attest} from "../../core/Attest.sol";
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
-import {BalancerV3} from "../../core/BalancerV3.sol";
+import {BalancerV3, IBalancerV3Vault, frontierVault} from "../../core/BalancerV3.sol";
 import {Hanji} from "../../core/Hanji.sol";
 import {FreeMemory} from "../../utils/FreeMemory.sol";
 
@@ -41,6 +41,10 @@ abstract contract MonadMixin is FreeMemory, SettlerBase, BalancerV3, UniswapV4, 
 
     function _chainId() internal pure override returns (uint256) {
         return 143;
+    }
+
+    function _balancerV3Vault() internal pure override returns (IBalancerV3Vault) {
+        return frontierVault;
     }
 
     function _dispatch(uint256 i, uint256 action, bytes calldata data, AllowedSlippage memory slippage)

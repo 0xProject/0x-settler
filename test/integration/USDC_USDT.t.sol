@@ -20,16 +20,16 @@ contract USDCUSDTTest is SettlerPairTest, BalancerV3Test, EkuboV2Test, EkuboV3Te
     }
 
     function balancerV3Pool() internal pure override returns (address) {
-        // Aave-boosted USDC/USDT
-        return 0x89BB794097234E5E930446C0CeC0ea66b35D7570;
+        // Aave V4 boosted USDC/USDT
+        return 0x19C725761212Db04235B929909530b1AE9e23f69;
     }
 
     function fromTokenWrapped() internal pure override returns (IERC4626) {
-        return IERC4626(0xD4fa2D31b7968E448877f69A96DE69f5de8cD23E); // aUSDC
+        return IERC4626(0x531E90a2376902DE8915789Fcc1075e3B0c153E7); // waCoreUSDC
     }
 
     function toTokenWrapped() internal pure override returns (IERC4626) {
-        return IERC4626(0x7Bc3485026Ac48b6cf9BaF0A377477Fff5703Af8); // aUSDT
+        return IERC4626(0x5eC44a70F309854fe04d495cFE1B5dA63DD1cc73); // waCoreUSDT
     }
 
     function _testName() internal pure override returns (string memory) {

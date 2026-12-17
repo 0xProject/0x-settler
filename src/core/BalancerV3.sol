@@ -9,7 +9,6 @@ import {SettlerSwapAbstract} from "../SettlerAbstract.sol";
 
 import {UnsafeMath} from "../utils/UnsafeMath.sol";
 
-import {ZeroSellAmount} from "./SettlerErrors.sol";
 import "./Constants.sol" as Constants;
 
 import {Encoder, NotePtr, NotesLib, State, Decoder, Take} from "./FlashAccountingCommon.sol";
@@ -219,38 +218,29 @@ library UnsafeVault {
             // `BufferWrapOrUnwrapParams` is a static type and contains no sub-objects (all its
             // members are value types), so the layout in calldata is just the layout in memory,
             // without any indirection.
-            // We know that it's safe to (temporarily) clobber the word in memory immediately before
-            // `params` because it is user-allocated (it's part of the `Notes` heap). If it were not
-            // user-allocated, this would be illegal as it could clobber a word that `solc` spilled
-            // from the stack into memory.
-
             let ptr := mload(0x40)
-            let clobberedPtr := sub(params, 0x20)
-            let clobberedVal := mload(clobberedPtr)
-            mstore(clobberedPtr, 0x43583be5) // selector for `erc4626BufferWrapOrUnwrap((uint8,uint8,address,uint256,uint256))`
-
-            if iszero(call(gas(), vault, 0x00, add(0x1c, clobberedPtr), 0xa4, 0x00, 0x60)) {
+            mstore(ptr, 0x43583be5) // selector for `erc4626BufferWrapOrUnwrap((uint8,uint8,address,uint256,uint256))`
+            mcopy(add(0x20, ptr), params, 0xa0)
+            if iszero(call(gas(), vault, 0x00, add(0x1c, ptr), 0xa4, ptr, 0x60)) {
                 returndatacopy(ptr, 0x00, returndatasize())
                 revert(ptr, returndatasize())
             }
-            amountIn := mload(0x20)
-            amountOut := mload(0x40)
-
-            mstore(clobberedPtr, clobberedVal)
-            mstore(0x40, ptr)
+            amountIn := mload(add(0x20, ptr))
+            amountOut := mload(add(0x40, ptr))
         }
     }
 }
 
-IBalancerV3Vault constant VAULT = IBalancerV3Vault(0xbA1333333333a1BA1108E8412f11850A5C319bA9);
+IBalancerV3Vault constant frontierVault = IBalancerV3Vault(0xFF00009C1A83Ec25434522ef355b99e9a70000FF);
 
 abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
     using SafeTransferLib for IERC20;
     using UnsafeMath for uint256;
-    using NotesLib for NotesLib.Note[];
     using Ternary for bool;
 
     using UnsafeVault for IBalancerV3Vault;
+
+    function _balancerV3Vault() internal pure virtual returns (IBalancerV3Vault);
 
     //// How to generate `fills` for BalancerV3:
     ////
@@ -315,23 +305,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
             amountOutMin,
             0
         );
-        // If, for some insane reason, the first 4 bytes of `recipient` alias the selector for the
-        // only mutative function of Settler (`execute` or `executeMetaTxn`, as appropriate), then
-        // this call will revert. We will encounter a revert in the nested call to
-        // `execute`/`executeMetaTxn` because Settler is reentrancy-locked (this revert is
-        // bubbled). If, instead, it aliases a non-mutative function of Settler, we would encounter
-        // a revert inside `TransientStorage.checkSpentOperatorAndCallback` because the transient
-        // storage slot was not zeroed. This would happen by accident with negligible probability,
-        // and is merely annoying if it does happen.
-        bytes memory encodedBuyAmount =
-            _setOperatorAndCall(address(VAULT), data, uint32(uint256(uint160(recipient)) >> 128), _balV3Callback);
-        // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
-        assembly ("memory-safe") {
-            // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `balV3UnlockCallback` and that `balV3UnlockCallback` encoded the
-            // buy amount correctly.
-            buyAmount := mload(add(0x60, encodedBuyAmount))
-        }
+        return _unlockBalancerV3(recipient, data);
     }
 
     function sellToBalancerV3VIP(
@@ -357,24 +331,27 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
             amountOutMin,
             0
         );
-        // See comment in `sellToBalancerV3` about why `recipient` aliasing a valid selector is
-        // ultimately harmless.
-        bytes memory encodedBuyAmount =
-            _setOperatorAndCall(address(VAULT), data, uint32(uint256(uint160(recipient)) >> 128), _balV3Callback);
+        return _unlockBalancerV3(recipient, data);
+    }
+
+    function _unlockBalancerV3(address recipient, bytes memory data) internal returns (uint256 buyAmount) {
+        // The vault echoes the payload. Its first four bytes are the start of the recipient address.
+        // If they match a Settler entry point, reentry fails or the expected callback remains unspent
+        // and the outer call reverts.
+        bytes memory encodedBuyAmount = _setOperatorAndCall(
+            address(_balancerV3Vault()), data, uint32(uint256(uint160(recipient)) >> 128), _balV3Callback
+        );
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
-            // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `balV3UnlockCallback` and that `balV3UnlockCallback` encoded the
-            // buy amount correctly.
+            // The vault returns the bytes from our callback unchanged, including the encoded buy amount.
             buyAmount := mload(add(0x60, encodedBuyAmount))
         }
     }
 
     function _balV3Callback(bytes calldata) private returns (bytes memory) {
-        // `VAULT` doesn't prepend a selector and ABIEncode the payload. It just echoes the decoded
-        // payload verbatim back to us. Therefore, we use `_msgData()` instead of the argument to
-        // this function because `_msgData()` still has the first 4 bytes of the payload attached.
-        return balV3UnlockCallback(_msgData());
+        // The fallback treats the first four bytes of the recipient as a selector.
+        // The vault echoes the payload verbatim, so we need the full calldata here.
+        return _balV3UnlockCallback(_msgData());
     }
 
     function _setSwapParams(IBalancerV3Vault.VaultSwapParams memory swapParams, State state, bytes calldata data)
@@ -408,7 +385,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
             sell.setAmount(sell.amount() - amountIn);
         }
 
-        // `amountOut` can never get super close to `type(uint256).max` because `VAULT` does its
+        // `amountOut` can never get super close to `type(uint256).max` because the vault does its
         // internal calculations in fixnum with a basis of `1 ether`, giving us a headroom of ~60
         // bits. However, `state.buy.amount` may be an agglomeration of values returned by ERC4626
         // vaults, and there is no implicit restriction on those values.
@@ -448,7 +425,6 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
                 sellToken.safeTransfer(msg.sender, sellAmount);
             }
         } else {
-            // assert(payer == address(0));
             ISignatureTransfer.SignatureTransferDetails memory transferDetails =
                 ISignatureTransfer.SignatureTransferDetails({to: msg.sender, requestedAmount: sellAmount});
             _transferFrom(permit, transferDetails, sig, isForwarded);
@@ -461,7 +437,9 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
     // 1 - pool key tokens case
     uint256 private constant _HOP_DATA_LENGTH = 4;
 
-    function balV3UnlockCallback(bytes calldata data) private returns (bytes memory) {
+    function _balV3UnlockCallback(bytes calldata data) private returns (bytes memory) {
+        // Keep payment and refund logic in sync across BalancerV3, EkuboV3 and UniswapV4.
+        // Separate copies let the compiler use direct calls for each venue and save gas.
         address recipient;
         uint256 minBuyAmount;
         uint256 hashMul;
@@ -470,8 +448,6 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
         address payer;
         (data, recipient, minBuyAmount, hashMul, hashMod, feeOnTransfer, payer) = Decoder.decodeHeader(data);
 
-        // Set up `state` and `notes`. The other values are ancillary and might be used when we need
-        // to settle global sell token debt at the end of swapping.
         (
             bytes calldata newData,
             State state,
@@ -483,12 +459,8 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
         {
             NotePtr globalSell = state.globalSell();
             if (payer != address(this)) {
-                globalSell.setAmount(
-                    _permitToSellAmountCalldata(
-                        address(0) /* sentinel for `_msgSender()` */,
-                        permit
-                    )
-                );
+                // A zero owner selects the payer of the current transaction.
+                globalSell.setAmount(_permitToSellAmountCalldata(address(0), permit));
             }
             if (feeOnTransfer) {
                 globalSell.setAmount(
@@ -501,18 +473,9 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
         data = newData;
 
         IBalancerV3Vault.BufferWrapOrUnwrapParams memory wrapParams;
-        /*
-        wrapParams.kind = IBalancerV3Vault.SwapKind.EXACT_IN;
-        wrapParams.limit = 0; // TODO: price limits for partial filling
-        */
 
-        // We position `swapParams` at the end of allocated memory so that when we `calldatacopy`
-        // the `userData`, it ends up contiguous
+        // Allocate the swap last so the variable length user data can follow it in memory.
         IBalancerV3Vault.VaultSwapParams memory swapParams;
-        /*
-        swapParams.kind = IBalancerV3Vault.SwapKind.EXACT_IN;
-        swapParams.limit = 0; // TODO: price limits for partial filling
-        */
 
         while (data.length >= _HOP_DATA_LENGTH) {
             uint256 ppm;
@@ -558,9 +521,6 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
             }
         }
 
-        // `data` has been consumed. All that remains is to settle out the net result of all the
-        // swaps. Any credit in any token other than `state.buy.token` will be swept to
-        // Settler. `state.buy.token` will be sent to `recipient`.
         {
             NotePtr globalSell = state.globalSell();
             (IERC20 globalSellToken, uint256 globalSellAmount) = (globalSell.token(), globalSell.amount());
@@ -570,9 +530,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
             uint256 globalBuyAmount =
                 Take.take(state, notes, uint32(IBalancerV3Vault.sendTo.selector), recipient, minBuyAmount);
             if (feeOnTransfer) {
-                // We've already transferred the sell token to the vault and
-                // `settle`'d. `globalSellAmount` is the verbatim credit in that token stored by the
-                // vault. We only need to handle the case of incomplete filling.
+                // The payer sent the entire input before the swap. A partial fill leaves a refund.
                 if (globalSellAmount != 0) {
                     address refundRecipient = payer == address(this) ? address(this) : _msgSender();
                     _checkRecipient(msg.sender, refundRecipient, globalSellToken);
@@ -581,10 +539,8 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
                     );
                 }
             } else {
-                // While `notes` records a credit value, the vault actually records a debt for the
-                // global sell token. We recover the exact amount of that debt and then pay it.
-                // `globalSellAmount` is _usually_ zero, but if it isn't it represents a partial
-                // fill. This subtraction recovers the actual debt recorded in the vault.
+                // A partial fill leaves unspent input. The subtraction is safe because no
+                // fill can buy the original input token.
                 uint256 debt;
                 unchecked {
                     debt = state.globalSellAmount() - globalSellAmount;
