@@ -1,7 +1,14 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.34;
 
-import {RobinHoodCommon} from "./Common.sol";
+import {
+    RobinHoodCommon,
+    FlashSwap,
+    FlashSwapBalancerV3,
+    FlashSwapEkuboV3,
+    FlashSwapUniswapV4,
+    FlashSwapPancakeInfinity
+} from "./Common.sol";
 import {Settler} from "../../Settler.sol";
 
 import {ISettlerActions} from "../../ISettlerActions.sol";
@@ -22,13 +29,13 @@ contract RobinHoodSettler is Settler, RobinHoodCommon {
 
         FlashSwap venue;
         if (action == uint32(ISettlerActions.UNISWAPV4_VIP.selector)) {
-            venue = FlashSwap.UniswapV4;
+            venue = FlashSwapUniswapV4;
         } else if (action == uint32(ISettlerActions.PANCAKE_INFINITY_VIP.selector)) {
-            venue = FlashSwap.PancakeInfinity;
+            venue = FlashSwapPancakeInfinity;
         } else if (action == uint32(ISettlerActions.BALANCERV3_VIP.selector)) {
-            venue = FlashSwap.BalancerV3;
+            venue = FlashSwapBalancerV3;
         } else if (action == uint32(ISettlerActions.EKUBOV3_VIP.selector)) {
-            venue = FlashSwap.EkuboV3;
+            venue = FlashSwapEkuboV3;
         } else {
             return false;
         }

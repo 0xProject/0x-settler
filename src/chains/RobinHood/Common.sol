@@ -7,6 +7,7 @@ import {Attest} from "../../core/Attest.sol";
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {FreeMemory} from "../../utils/FreeMemory.sol";
 import {FastLogic} from "../../utils/FastLogic.sol";
+import {Ternary} from "../../utils/Ternary.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
 import {BalancerV3, IBalancerV3Vault} from "../../core/BalancerV3.sol";
@@ -58,6 +59,20 @@ import {orvexVault, orvexClManager, orvexForkId} from "../../core/pancakeInfinit
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 
+// A single encoder per action format keeps all four venues within the contract size limit. `enum`s
+// are gas inefficient so we have to build our own
+type FlashSwap is uint256;
+FlashSwap constant FlashSwapBalancerV3 = FlashSwap.wrap(1);
+FlashSwap constant FlashSwapEkuboV3 = FlashSwap.wrap(2);
+FlashSwap constant FlashSwapUniswapV4 = FlashSwap.wrap(3);
+FlashSwap constant FlashSwapPancakeInfinity = FlashSwap.wrap(3);
+
+function _FlashSwap_eq(FlashSwap a, FlashSwap b) pure returns (bool) {
+    return FlashSwap.unwrap(a) == FlashSwap.unwrap(b);
+}
+
+using {_FlashSwap_eq as ==} for FlashSwap global;
+
 abstract contract RobinHoodMixin is
     FreeMemory,
     SettlerBase,
@@ -70,6 +85,7 @@ abstract contract RobinHoodMixin is
     FluxPool
 {
     using FastLogic for bool;
+    using Ternary for bool;
 
     constructor() {
         assert(block.chainid == _chainId() || block.chainid == 31337);
@@ -90,14 +106,17 @@ abstract contract RobinHoodMixin is
             return true;
         } else if ((action == uint32(ISettlerActions.UNISWAPV4.selector))
             .or(action == uint32(ISettlerActions.PANCAKE_INFINITY.selector))) {
-            FlashSwap venue = action == uint32(ISettlerActions.UNISWAPV4.selector)
-                ? FlashSwap.UniswapV4
-                : FlashSwap.PancakeInfinity;
+            FlashSwap venue = FlashSwap.wrap(
+                (action == uint32(ISettlerActions.UNISWAPV4.selector))
+                .ternary(FlashSwap.unwrap(FlashSwapUniswapV4), FlashSwap.unwrap(FlashSwapPancakeInfinity))
+            );
             _swapFlash(venue, data);
         } else if ((action == uint32(ISettlerActions.BALANCERV3.selector))
             .or(action == uint32(ISettlerActions.EKUBOV3.selector))) {
-            FlashSwap venue =
-                action == uint32(ISettlerActions.BALANCERV3.selector) ? FlashSwap.BalancerV3 : FlashSwap.EkuboV3;
+            FlashSwap venue = FlashSwap.wrap(
+                (action == uint32(ISettlerActions.BALANCERV3.selector))
+                .ternary(FlashSwap.unwrap(FlashSwapBalancerV3), FlashSwap.unwrap(FlashSwapEkuboV3))
+            );
             _swapFlash(venue, data);
         } else if (action == uint32(ISettlerActions.HANJI.selector)) {
             (
@@ -159,22 +178,14 @@ abstract contract RobinHoodMixin is
         }
     }
 
-    // A single encoder per action format keeps all four venues within the contract size limit.
-    enum FlashSwap {
-        BalancerV3,
-        EkuboV3,
-        UniswapV4,
-        PancakeInfinity
-    }
-
     function _hasForkId(FlashSwap venue) private pure returns (bool) {
-        return venue == FlashSwap.UniswapV4 || venue == FlashSwap.PancakeInfinity;
+        return (venue == FlashSwapUniswapV4).or(venue == FlashSwapPancakeInfinity);
     }
 
     function _unlockSelector(FlashSwap venue) private pure returns (uint32) {
-        if (venue == FlashSwap.PancakeInfinity) {
+        if (venue == FlashSwapPancakeInfinity) {
             return uint32(IPancakeInfinityVault.lock.selector);
-        } else if (venue == FlashSwap.EkuboV3) {
+        } else if (venue == FlashSwapEkuboV3) {
             return uint32(IEkuboCore.lock.selector);
         }
         // Uniswap V4 and Balancer V3 both use unlock(bytes).
@@ -208,7 +219,7 @@ abstract contract RobinHoodMixin is
             hashMod,
             _actionBytes(data, fillsOffset),
             amountOutMin,
-            venue == FlashSwap.PancakeInfinity ? _FORK_ID_LENGTH : 0
+            (venue == FlashSwapPancakeInfinity).ternary(_FORK_ID_LENGTH, 0)
         );
         _callFlash(venue, recipient, forkId, payload, Encoder.extraData(payload));
     }
@@ -253,7 +264,7 @@ abstract contract RobinHoodMixin is
             sig,
             _isForwarded(),
             amountOutMin,
-            venue == FlashSwap.PancakeInfinity ? _FORK_ID_LENGTH : 0
+            (venue == FlashSwapPancakeInfinity).ternary(_FORK_ID_LENGTH, 0)
         );
         _callFlash(venue, recipient, forkId, payload, Encoder.extraDataVIP(payload));
     }
@@ -261,11 +272,11 @@ abstract contract RobinHoodMixin is
     function _callFlash(FlashSwap venue, address recipient, uint8 forkId, bytes memory payload, uint256 forkIdPtr)
         private
     {
-        if (venue == FlashSwap.UniswapV4) {
+        if (venue == FlashSwapUniswapV4) {
             _unlockUniswapV4(forkId, payload);
-        } else if (venue == FlashSwap.PancakeInfinity) {
+        } else if (venue == FlashSwapPancakeInfinity) {
             _lockPancakeInfinity(forkId, payload, forkIdPtr);
-        } else if (venue == FlashSwap.BalancerV3) {
+        } else if (venue == FlashSwapBalancerV3) {
             _unlockBalancerV3(recipient, payload);
         } else {
             _lockEkuboV3(payload);
