@@ -15,6 +15,10 @@ interface IStargateV2 is IOFT {
 abstract contract StargateV2 is SettlerAbstract {
     using SafeTransferLib for IERC20;
 
+    function _handleStargateV2Fee(address, uint256 nativeFee) internal virtual returns (uint256) {
+        return nativeFee;
+    }
+
     /// @dev Bridge through StargateV2
     /// @param token The token to bridge
     /// @param pool The StargateV2 pool to bridge through
@@ -32,6 +36,8 @@ abstract contract StargateV2 is SettlerAbstract {
             // +0x60: MessagingFee.lzTokenFee
             nativeFee := mload(add(0x40, sendData))
         }
+
+        nativeFee = _handleStargateV2Fee(pool, nativeFee);
 
         if (Constants.isNative(token)) {
             // Any excess on top of fee + amount is returned to
