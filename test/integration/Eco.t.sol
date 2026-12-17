@@ -119,21 +119,21 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
             Balances({vault: token.balanceOf(_vault(reward)), bridgeSettler: token.balanceOf(address(bridgeSettler))});
     }
 
-    /// @dev The vault grew, BridgeSettler keeps at most one base unit, and everything BridgeSettler
-    /// held or was sold went to the vault or the creator.
+    /// @dev The vault grew to the reward, BridgeSettler kept what it held or was sold beyond what
+    /// the vault took, and the creator received nothing.
     function _assertFunded(IERC20 token, IEcoPortal.Reward memory reward, Balances memory before, uint256 sold)
         internal
         view
     {
         Balances memory afterwards = _balances(token, reward);
         assertEq(uint8(PORTAL.getRewardStatus(_intentHash(reward))), uint8(IEcoPortalFull.Status.Funded), "status");
-        assertGt(afterwards.vault, before.vault, "vault balance");
-        assertLe(afterwards.bridgeSettler, 1, "BridgeSettler balance");
+        assertEq(afterwards.vault, reward.tokens[0].amount, "vault balance");
         assertEq(
-            (afterwards.vault - before.vault) + token.balanceOf(creator),
-            before.bridgeSettler + sold - afterwards.bridgeSettler,
-            "token conservation"
+            afterwards.bridgeSettler,
+            before.bridgeSettler + sold - (afterwards.vault - before.vault),
+            "BridgeSettler balance"
         );
+        assertEq(token.balanceOf(creator), 0, "creator balance");
     }
 
     function testFund() public {
@@ -248,8 +248,8 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         _exec(token, AMOUNT, actions);
     }
 
-    /// @dev What this contract holds above the reward, minus one base unit, goes to the creator.
-    function testSurplus() public {
+    /// @dev What BridgeSettler holds above the reward stays there.
+    function testSurplusStays() public {
         IERC20 token = _token();
         IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
         Balances memory before = _balances(token, reward);

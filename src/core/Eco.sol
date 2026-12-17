@@ -38,11 +38,12 @@ abstract contract Eco is SettlerAbstract {
     address private constant PORTAL = 0xEC000769A73b70e16f361a442292500b3BCf4A85;
 
     /// @notice Bridge ERC20 through Eco by publishing and funding one intent whose reward is that
-    /// token, then send what this contract has left of it to the intent's creator
+    /// token
     /// @dev The amount is fixed by the signed intent, so it can't be set to this contract's
     /// balance. Without partial funding, the Portal pulls what the intent's vault lacks of the
-    /// reward or reverts. It pulls nothing when the intent is already funded or its vault already
-    /// holds the reward, and then this reverts so the taker keeps what they sold.
+    /// reward or reverts, and anything this contract holds beyond that stays here. It pulls
+    /// nothing when the intent is already funded or its vault already holds the reward, and then
+    /// this reverts so the taker keeps what they sold.
     /// @param publishAndFundData Encoded call to `IEcoPortal.publishAndFund` without selector
     function bridgeToEco(bytes memory publishAndFundData) internal {
         IERC20 token;
@@ -83,7 +84,7 @@ abstract contract Eco is SettlerAbstract {
             amount := mload(add(0x40, tokensPtr))
         }
 
-        // The creator receives tokens from this contract as a refund.
+        // The creator receives the reward back from the vault on a refund.
         _checkRecipient(address(this), creator, token);
         uint256 before = token.fastBalanceOf(address(this));
         // The Portal sends its native balance to the caller at the end of the call. On chains where the
@@ -117,9 +118,6 @@ abstract contract Eco is SettlerAbstract {
                     mstore(0x00, 0x6975eed0) // selector for `EcoIntentAlreadyFunded()`
                     revert(0x1c, 0x04)
                 }
-            }
-            if (left > 1) {
-                token.safeTransfer(creator, left - 1);
             }
         }
     }
