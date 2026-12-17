@@ -22,6 +22,11 @@ interface IEcoPortalFull is IEcoPortal {
 
     function getRewardStatus(bytes32 intentHash) external view returns (Status);
 
+    function isIntentFunded(uint64 destination, bytes calldata route, Reward calldata reward)
+        external
+        view
+        returns (bool);
+
     function intentVaultAddress(uint64 destination, bytes calldata route, Reward calldata reward)
         external
         view
@@ -140,6 +145,8 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         IERC20 token = _token();
         IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
         Balances memory before = _balances(token, reward);
+        // The Portal is asked with `publishAndFund`'s encoding, so only the selector is matched.
+        vm.expectCall(address(PORTAL), abi.encodePacked(IEcoPortalFull.isIntentFunded.selector));
         vm.expectCall(
             address(PORTAL), 0, abi.encodeCall(IEcoPortal.publishAndFund, (DESTINATION, route, reward, false))
         );
@@ -147,8 +154,7 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         _assertFunded(token, reward, before, AMOUNT);
     }
 
-    /// @dev The Portal sends its native balance to this contract, which still detects that it
-    /// pulled the reward.
+    /// @dev The Portal sends its native balance to this contract, which doesn't affect funding.
     function testFundPortalHoldsNative() public {
         IERC20 token = _token();
         IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
@@ -170,8 +176,7 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         _exec(token, AMOUNT, actions);
     }
 
-    /// @dev The Portal sends its native balance to this contract, which still detects that it
-    /// pulled nothing.
+    /// @dev Native held by the Portal doesn't hide that the intent is already funded.
     function testRevertFundedTwicePortalHoldsNative() public {
         IERC20 token = _token();
         IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
@@ -184,7 +189,7 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         _exec(token, AMOUNT, actions);
     }
 
-    /// @dev This contract's balance before the action doesn't count as pulled.
+    /// @dev A balance resting in BridgeSettler doesn't hide that the intent is already funded.
     function testRevertFundedTwiceWithRestingBalance() public {
         IERC20 token = _token();
         IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
@@ -195,6 +200,28 @@ abstract contract EcoTestBase is BridgeSettlerIntegrationTest {
         bytes[] memory actions = _actions(token, AMOUNT, _ecoAction(reward, false));
         vm.expectRevert(EcoIntentAlreadyFunded.selector);
         _exec(token, AMOUNT, actions);
+    }
+
+    /// @dev Someone sent the reward straight to the vault, so the Portal would pull nothing.
+    function testRevertVaultHoldsReward() public {
+        IERC20 token = _token();
+        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
+        deal(address(token), _vault(reward), AMOUNT);
+        _fund(token, AMOUNT);
+        bytes[] memory actions = _actions(token, AMOUNT, _ecoAction(reward, false));
+        vm.expectRevert(EcoIntentAlreadyFunded.selector);
+        _exec(token, AMOUNT, actions);
+    }
+
+    /// @dev The Portal pulls only what the vault lacks, and the rest stays in BridgeSettler.
+    function testFundVaultHoldsPart() public {
+        IERC20 token = _token();
+        IEcoPortal.Reward memory reward = _reward(token, AMOUNT);
+        deal(address(token), _vault(reward), AMOUNT - 100);
+        Balances memory before = _balances(token, reward);
+        _fundAndExec(token, AMOUNT, _ecoAction(reward, false));
+        _assertFunded(token, reward, before, AMOUNT);
+        assertEq(token.balanceOf(address(bridgeSettler)), AMOUNT - 100, "BridgeSettler balance");
     }
 
     function testRevertNativeReward() public {
