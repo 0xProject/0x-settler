@@ -67,7 +67,7 @@ contract RelayTest is BridgeSettlerUnitTest, Utils {
 
         deal(address(token), address(bridgeSettler), amount);
         vm.mockCallRevert(
-            address(token), abi.encodePacked(abi.encodeCall(IERC20.transfer, (to, amount)), requestId), reason
+            address(token), abi.encodePacked(abi.encodeCall(IERC20.transfer, (to, amount - 1)), requestId), reason
         );
         vm.expectRevert(reason);
         bridgeSettler.execute(bridgeActions, bytes32(0));
