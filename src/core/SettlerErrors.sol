@@ -25,6 +25,9 @@ error InvalidTarget();
 /// @notice Thrown when the payout recipient's TIP-1028 receive policy would divert the transfer
 error ReceivePolicyBlocked(address recipient);
 
+/// @notice Thrown when a transfer names a Tempo zone deposit address, where a rejected deposit is refunded to the account that funded the transfer instead of to the taker
+error ZoneDepositAddress(address recipient);
+
 /// @notice Thrown when a transfer to a HyperCore system address would be credited to its sender instead of to the named recipient
 error HyperCoreSystemAddress(address recipient);
 

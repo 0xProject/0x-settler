@@ -19,7 +19,8 @@ import {IUniV2Pair} from "src/core/UniswapV2.sol";
 import {IVelodromePair} from "src/core/Velodrome.sol";
 import {IDodoV2} from "src/core/DodoV2.sol";
 import {IMaverickV2Pool} from "src/core/MaverickV2.sol";
-import {ReceivePolicyBlocked} from "src/core/SettlerErrors.sol";
+import {ReceivePolicyBlocked, ZoneDepositAddress} from "src/core/SettlerErrors.sol";
+import {ITempoAddressRegistry, ITempoReceivePolicy} from "src/chains/Tempo/BlockTempoSystemContracts.sol";
 import {ISettlerActions} from "src/ISettlerActions.sol";
 import {ISettlerBase} from "src/interfaces/ISettlerBase.sol";
 import {RejectionFallbackDummy} from "../Utils.sol";
@@ -493,6 +494,223 @@ contract TempoIntentRecipientCheckHarness is TempoSettlerIntent {
 }
 
 contract TempoRecipientCheckUnitTest is Test {
+    address private constant TIP403_REGISTRY = 0x403c000000000000000000000000000000000000;
+    address private constant ADDRESS_REGISTRY = 0xfDC0000000000000000000000000000000000000;
+    IERC20 private constant TIP20 = IERC20(0x20C0000000000000000000000000000000000001);
+    // Zone 7, key version 1: the worked example in TIP-1094.
+    address payable private constant ZONE_DEPOSIT_ADDRESS = payable(0x00000007fcFCFCfcfcFcfCFcfC015A951Fcc7419);
+    // A TIP-1022 virtual address: master id 0x12345678, user tag 0xabcdef012345.
+    address private constant VIRTUAL_ADDRESS = 0x12345678fDFDfDfDfdFdFdfdfDFDaBCdeF012345;
+
+    TempoRecipientCheckHarness private harness;
+
+    function setUp() public {
+        harness =
+            TempoRecipientCheckHarness(payable(deployCode("SettlerRecipientCheck.t.sol:TempoRecipientCheckHarness")));
+    }
+
+    function test_RecipientCheck_ZoneDepositAddress_FinalTransfer_Reverts() public {
+        TempoSettler settler = _fundedTempoSettler();
+        vm.expectRevert(abi.encodeWithSelector(ZoneDepositAddress.selector, ZONE_DEPOSIT_ADDRESS));
+        settler.execute(ISettlerBase.AllowedSlippage(ZONE_DEPOSIT_ADDRESS, TIP20, 1), new bytes[](0), bytes32(0));
+        assertEq(TIP20.balanceOf(address(settler)), 1 ether);
+        assertEq(TIP20.balanceOf(ZONE_DEPOSIT_ADDRESS), 0);
+    }
+
+    function test_RecipientCheck_ZoneDepositAddress_PositiveSlippage_Reverts() public {
+        _expectZoneDepositBlocked(
+            _fundedTempoSettler(),
+            abi.encodeCall(
+                ISettlerActions.POSITIVE_SLIPPAGE, (ZONE_DEPOSIT_ADDRESS, address(TIP20), 0, 1_000_000, 1_000_000)
+            )
+        );
+    }
+
+    function test_RecipientCheck_ZoneDepositAddress_UniswapV2_PoolPayout_Reverts() public {
+        TempoSettler settler = _fundedTempoSettler();
+        MockERC20 sellToken = new MockERC20("Sell Token", "SELL", 18);
+        sellToken.mint(address(settler), 1 ether);
+        address pool = address(new RejectionFallbackDummy());
+        vm.mockCall(
+            pool,
+            abi.encodeCall(IUniV2Pair.getReserves, ()),
+            abi.encode(uint112(100 ether), uint112(100 ether), uint32(0))
+        );
+        vm.mockCall(pool, abi.encodeCall(IUniV2Pair.token0, ()), abi.encode(sellToken));
+        vm.mockCall(pool, abi.encodeCall(IUniV2Pair.token1, ()), abi.encode(TIP20));
+        _expectZoneDepositBlocked(
+            settler,
+            abi.encodeCall(
+                ISettlerActions.UNISWAPV2, (ZONE_DEPOSIT_ADDRESS, address(sellToken), 1_000_000, pool, uint24(1), 0)
+            )
+        );
+        assertEq(sellToken.balanceOf(address(settler)), 1 ether);
+    }
+
+    function test_RecipientCheck_ZoneDepositAddress_BasicPush_Reverts() public {
+        _expectZoneDepositBlocked(
+            _fundedTempoSettler(),
+            abi.encodeCall(
+                ISettlerActions.BASIC_PUSH, (address(TIP20), 1_000_000, ZONE_DEPOSIT_ADDRESS, 0, abi.encode(0))
+            )
+        );
+    }
+
+    function test_RecipientCheck_ZoneDepositAddress_TransferFrom_Reverts() public {
+        TempoSettler settler = _fundedTempoSettler();
+        address payer = makeAddr("payer");
+        MockERC20(address(TIP20)).mint(payer, 1 ether);
+        vm.etch(address(ALLOWANCE_HOLDER), vm.getDeployedCode("AllowanceHolder.sol:AllowanceHolder"));
+        bytes[] memory actions = new bytes[](1);
+        actions[0] = abi.encodeCall(
+            ISettlerActions.TRANSFER_FROM,
+            (
+                ZONE_DEPOSIT_ADDRESS,
+                ISignatureTransfer.PermitTransferFrom(
+                    ISignatureTransfer.TokenPermissions(address(TIP20), 1 ether), 0, block.timestamp
+                ),
+                ""
+            )
+        );
+        vm.prank(payer);
+        TIP20.approve(address(ALLOWANCE_HOLDER), 1 ether);
+        vm.expectRevert(abi.encodeWithSelector(ZoneDepositAddress.selector, ZONE_DEPOSIT_ADDRESS));
+        vm.prank(payer);
+        ALLOWANCE_HOLDER.exec(
+            address(settler),
+            address(TIP20),
+            1 ether,
+            payable(address(settler)),
+            abi.encodeCall(
+                settler.execute,
+                (ISettlerBase.AllowedSlippage(payable(address(0)), IERC20(address(0)), 0), actions, bytes32(0))
+            )
+        );
+        assertEq(TIP20.balanceOf(payer), 1 ether);
+        assertEq(TIP20.balanceOf(ZONE_DEPOSIT_ADDRESS), 0);
+    }
+
+    function test_RecipientCheck_ZoneDepositAddress_Flavors_Block() public {
+        address pool = makeAddr("pool");
+        TempoMetaTxnRecipientCheckHarness metaTxnHarness = TempoMetaTxnRecipientCheckHarness(
+            payable(deployCode("SettlerRecipientCheck.t.sol:TempoMetaTxnRecipientCheckHarness"))
+        );
+        TempoIntentRecipientCheckHarness intentHarness = TempoIntentRecipientCheckHarness(
+            payable(deployCode("SettlerRecipientCheck.t.sol:TempoIntentRecipientCheckHarness"))
+        );
+        vm.expectRevert(abi.encodeWithSelector(ZoneDepositAddress.selector, ZONE_DEPOSIT_ADDRESS));
+        harness.checkRecipient(pool, ZONE_DEPOSIT_ADDRESS, TIP20);
+        vm.expectRevert(abi.encodeWithSelector(ZoneDepositAddress.selector, ZONE_DEPOSIT_ADDRESS));
+        metaTxnHarness.checkRecipient(address(metaTxnHarness), ZONE_DEPOSIT_ADDRESS, TIP20);
+        vm.expectRevert(abi.encodeWithSelector(ZoneDepositAddress.selector, ZONE_DEPOSIT_ADDRESS));
+        intentHarness.checkRecipient(pool, ZONE_DEPOSIT_ADDRESS, TIP20);
+    }
+
+    function test_RecipientCheck_ZoneDepositAddress_NonTIP20_NotChecked() public {
+        // Tempo routes only TIP-20 transfers to a zone. Any other token is credited to the literal
+        // address.
+        harness.checkRecipient(makeAddr("pool"), ZONE_DEPOSIT_ADDRESS, IERC20(makeAddr("token")));
+    }
+
+    function test_RecipientCheck_ZoneDepositAddress_NearMiss_Allowed() public {
+        // Each differs from a zone deposit address in one byte of the nine-byte marker, or has the
+        // marker one byte too low.
+        address[3] memory nearMisses = [
+            0x00000007FbfcfcfCFCFCfCfCfc015A951FCC7419,
+            0x00000007fcfcfcfcFCFcFcfCfD015A951FCc7419,
+            0x0000000700FCFCFcFCFcFcFcFCfC5a951fCc7419
+        ];
+        _mockNoReceivePolicy();
+        for (uint256 i; i < nearMisses.length; i++) {
+            harness.checkRecipient(makeAddr("pool"), nearMisses[i], TIP20);
+        }
+    }
+
+    function testFuzz_RecipientCheck_ZoneDepositAddress_Blocked(
+        uint32 zoneId,
+        uint56 versionAndCiphertext,
+        address sender
+    ) public {
+        address depositAddress = address(
+            uint160(zoneId) << 128 | uint160(0xfcfcfcfcfcfcfcfcfc) << 56 | uint160(versionAndCiphertext)
+        );
+        vm.expectRevert(abi.encodeWithSelector(ZoneDepositAddress.selector, depositAddress));
+        harness.checkRecipient(sender, depositAddress, TIP20);
+    }
+
+    function _fundedTempoSettler() private returns (TempoSettler settler) {
+        settler = TempoSettler(payable(deployCode("TakerSubmitted.sol:TempoSettler", abi.encode(bytes20(0)))));
+        deployCodeTo("MockERC20", abi.encode("TIP20", "TIP20", 6), address(TIP20));
+        MockERC20(address(TIP20)).mint(address(settler), 1 ether);
+        _mockNoReceivePolicy();
+    }
+
+    function test_RecipientCheck_OrdinaryRecipient_SkipsAddressRegistry() public {
+        // The last two differ from a virtual address in the first and in the last byte of the
+        // ten-byte marker.
+        address[3] memory recipients = [
+            makeAddr("recipient"),
+            0x12345678fcfdFDFdfdFDfDFdFdFdaBCdEf012345,
+            0x12345678FdfdfdfdFDFdFdfDFdfcABCDEf012345
+        ];
+        address sender = makeAddr("pool");
+        _mockNoReceivePolicy();
+        vm.expectCall(ADDRESS_REGISTRY, abi.encodeWithSelector(ITempoAddressRegistry.resolveRecipient.selector), 0);
+        for (uint256 i; i < recipients.length; i++) {
+            vm.expectCall(
+                TIP403_REGISTRY,
+                abi.encodeCall(ITempoReceivePolicy.validateReceivePolicy, (TIP20, sender, recipients[i])),
+                1
+            );
+            harness.checkRecipient(sender, recipients[i], TIP20);
+        }
+    }
+
+    function test_RecipientCheck_VirtualAddress_ChecksMaster() public {
+        address sender = makeAddr("pool");
+        address master = makeAddr("master");
+        vm.mockCall(
+            ADDRESS_REGISTRY,
+            abi.encodeCall(ITempoAddressRegistry.resolveRecipient, (VIRTUAL_ADDRESS)),
+            abi.encode(master)
+        );
+        vm.mockCall(
+            TIP403_REGISTRY,
+            abi.encodeCall(ITempoReceivePolicy.validateReceivePolicy, (TIP20, sender, master)),
+            abi.encode(false, uint8(1))
+        );
+        vm.expectRevert(abi.encodeWithSelector(ReceivePolicyBlocked.selector, VIRTUAL_ADDRESS));
+        harness.checkRecipient(sender, VIRTUAL_ADDRESS, TIP20);
+    }
+
+    function test_RecipientCheck_VirtualAddress_Unregistered_Reverts() public {
+        bytes memory unregistered = abi.encodeWithSignature("VirtualAddressUnregistered()");
+        vm.mockCallRevert(
+            ADDRESS_REGISTRY, abi.encodeCall(ITempoAddressRegistry.resolveRecipient, (VIRTUAL_ADDRESS)), unregistered
+        );
+        vm.expectRevert(unregistered);
+        harness.checkRecipient(makeAddr("pool"), VIRTUAL_ADDRESS, TIP20);
+    }
+
+    // Forge does not run Tempo's precompiles. This answer is the one the precompile gives for an
+    // address that has set no receive policy.
+    function _mockNoReceivePolicy() private {
+        vm.mockCall(
+            TIP403_REGISTRY,
+            abi.encodeWithSelector(ITempoReceivePolicy.validateReceivePolicy.selector),
+            abi.encode(true, uint8(0))
+        );
+    }
+
+    function _expectZoneDepositBlocked(TempoSettler settler, bytes memory action) private {
+        bytes[] memory actions = new bytes[](1);
+        actions[0] = action;
+        vm.expectRevert(abi.encodeWithSelector(ZoneDepositAddress.selector, ZONE_DEPOSIT_ADDRESS));
+        settler.execute(ISettlerBase.AllowedSlippage(payable(address(0)), IERC20(address(0)), 0), actions, bytes32(0));
+        assertEq(TIP20.balanceOf(address(settler)), 1 ether);
+        assertEq(TIP20.balanceOf(ZONE_DEPOSIT_ADDRESS), 0);
+    }
+
     function test_RecipientCheck_Basic_ReceivePolicyRegistry_Reverts() public {
         TempoSettler settler =
             TempoSettler(payable(deployCode("TakerSubmitted.sol:TempoSettler", abi.encode(bytes20(0)))));
