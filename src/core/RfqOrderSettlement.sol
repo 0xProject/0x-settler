@@ -4,6 +4,8 @@ pragma solidity ^0.8.25;
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
 import {SettlerSwapAbstract} from "../SettlerAbstract.sol";
+import {DEPLOYER} from "../deployer/DeployerAddress.sol";
+import {Create3} from "../utils/Create3.sol";
 
 import {SafeTransferLib} from "../vendor/SafeTransferLib.sol";
 import {Ternary} from "../utils/Ternary.sol";
@@ -120,6 +122,33 @@ abstract contract RfqOrderSettlement is SettlerSwapAbstract {
         );
     }
 
+    /// Makers sign for BridgeSettler's caller, since every bridge user shares BridgeSettler
+    function _rfqCounterparty() private view returns (address) {
+        address taker = _msgSender();
+        if (taker.code.length == 0) {
+            return taker;
+        }
+        bool ok;
+        uint256 user;
+        uint256 bridgeNonce;
+        assembly ("memory-safe") {
+            mstore(0x00, 0x7c79d32d) // selector for `msgSenderAndNonce()`
+            ok := staticcall(10000, taker, 0x1c, 0x04, 0x00, 0x40)
+            ok := and(ok, gt(returndatasize(), 0x3f))
+            user := mload(0x00)
+            bridgeNonce := mload(0x20)
+        }
+        if (!ok || bridgeNonce >> 32 != 0) {
+            return taker;
+        }
+        // BridgeSettler's Deployer salt
+        bytes32 salt = bytes32(uint256(5) << 128 | block.chainid << 64 | bridgeNonce);
+        if ((block.chainid == 59144 ? Create3.predictLondon(salt, DEPLOYER) : Create3.predict(salt, DEPLOYER)) != taker) {
+            return taker;
+        }
+        return address(uint160(user));
+    }
+
     /// @dev Settle an RfqOrder between maker and Settler retaining funds in this contract.
     /// @dev pre-condition: msgSender has been authenticated against the requestor
     /// One Permit2 signature is consumed, with the maker Permit2 containing a witness of the RfqOrder.
@@ -148,7 +177,7 @@ abstract contract RfqOrderSettlement is SettlerSwapAbstract {
         );
         bytes32 makerWitness = _hashConsideration(
             Consideration({
-                token: takerToken, amount: maxTakerAmount, counterparty: _msgSender(), partialFillAllowed: true
+                token: takerToken, amount: maxTakerAmount, counterparty: _rfqCounterparty(), partialFillAllowed: true
             })
         );
 
