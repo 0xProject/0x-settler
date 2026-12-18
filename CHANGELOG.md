@@ -14,9 +14,37 @@
 * Add `BRIDGE_TO_ECO` action to BridgeSettler on Mainnet, Arbitrum, Arc, Base,
   HyperEvm, Monad, Optimism, Plasma, Polygon, Unichain, and WorldChain for
   bridging through Eco Routes intents
+* The following BridgeSettler actions reserve one base unit when deriving an
+  amount from the contract's ERC-20 balance:
+  * `BRIDGE_ERC20_TO_ACROSS`
+  * `BRIDGE_ERC20_TO_MAYAN`
+  * `BRIDGE_ERC20_TO_RELAY`
+  * `BRIDGE_TO_DEBRIDGE`
+  * `BRIDGE_TO_NUCLEUS_TELLER`
+  * `BRIDGE_TO_STARGATE_V2`
+  * `DEPOSIT_AND_BRIDGE_TO_NUCLEUS_TELLER`
+* The following BridgeSettler actions bridge the amount encoded in their
+  calldata or the contract's ERC-20 balance minus one base unit, whichever is
+  greater:
+  * `BRIDGE_TO_CCIP`
+  * `BRIDGE_TO_LAYER_ZERO_OFT`
+  * `BRIDGE_TO_XBRIDGE`
+* Add `BRIDGE_TO_STARGATE_V2` action to BridgeSettler on Tempo with
+  LZD messaging fees
 * Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
   (contract is not deployed; no funds at risk) after a report in
   Immunefi bug 78645
+
+## 2026-12-09
+
+### Non-breaking changes
+
+* Deploy Settler to XLayer chain
+  * Add UniswapV3, QuickSwapV3 (Algebra-like), DackieSwapV3,
+    PotatoSwap V3 (fork ID 51), OkieSwap V3 (fork ID 52), RevoSwap V3
+    (fork ID 53), and StationDEX V3 (fork ID 54) UniV3 forks to XLayer
+    chain
+  * Add UniswapV4 actions to XLayer chain
 
 ## 2026-11-24
 

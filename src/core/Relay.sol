@@ -14,7 +14,7 @@ abstract contract Relay is SettlerAbstract {
         _checkRecipient(address(this), to, token);
         emit RelayAction(requestId);
 
-        uint256 amount = token.fastBalanceOf(address(this));
+        uint256 amount = token.fastSpendableBalance();
         assembly ("memory-safe") {
             let ptr := mload(0x40)
 

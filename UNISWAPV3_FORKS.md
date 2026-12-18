@@ -71,3 +71,11 @@
    49. Nami (Algebra-like)
    <!-- -->
    50. Aero CL
+   <!-- -->
+   51. PotatoSwap V3
+   <!-- -->
+   52. OkieSwap V3
+   <!-- -->
+   53. RevoSwap V3
+   <!-- -->
+   54. StationDEX V3

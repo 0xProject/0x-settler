@@ -84,7 +84,7 @@ abstract contract DeBridge is SettlerAbstract {
             globalFee = balance;
         } else {
             _checkRecipient(address(this), address(source), inputToken);
-            amount = inputToken.fastBalanceOf(address(this));
+            amount = inputToken.fastSpendableBalance();
             inputToken.safeApproveIfBelow(address(source), amount);
         }
 

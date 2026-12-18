@@ -447,7 +447,7 @@ contract RfqUnitTest is Utils, Test {
         );
 
         _mockExpectCall(
-            address(TOKEN0), abi.encodeWithSelector(IERC20.balanceOf.selector, address(rfq)), abi.encode(amount)
+            address(TOKEN0), abi.encodeWithSelector(IERC20.balanceOf.selector, address(rfq)), abi.encode(amount + 1)
         );
 
         _mockExpectCall(
