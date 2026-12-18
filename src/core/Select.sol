@@ -76,7 +76,7 @@ abstract contract Select is SettlerBase {
             let err := lt(dataEnd, dataStart)
             err := or(gt(0x80, data.length), err)
             gasCap := calldataload(dataStart)
-            err := or(or(shr(0x40, gasCap), iszero(gasCap)), err)
+            err := or(shr(0x40, gasCap), err)
             token := calldataload(add(0x20, dataStart))
             err := or(or(shr(0xa0, token), iszero(token)), err)
 
@@ -114,10 +114,11 @@ abstract contract Select is SettlerBase {
 
         // A trial is fully funded when EIP-150's clamp still forwards the whole `gasCap` after
         // `_SELECT_OVERHEAD_GAS` of overhead between the gas measurement and the `CALL`: `C +
-        // floor(C/63)` forwards exactly `C`.
+        // floor(C/63)` forwards exactly `C`. `gasCap == 0` skips the check and forwards all gas.
         uint256 beforeGasThreshold;
         unchecked {
-            beforeGasThreshold = _SELECT_OVERHEAD_GAS + gasCap + gasCap / 63;
+            if (gasCap == 0) gasCap = type(uint256).max;
+            else beforeGasThreshold = _SELECT_OVERHEAD_GAS + gasCap + gasCap / 63;
         }
 
         uint256 i;
