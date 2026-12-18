@@ -2,6 +2,16 @@
 
 ### Breaking changes
 
+### Non-breaking changes
+
+* Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
+  (contract is not deployed; no funds at risk) after a report in
+  Immunefi bug 78645
+
+## 2026-12-18
+
+### Breaking changes
+
 * Remove support for Abstract, including EraVM contract builds and deployments
 * Remove `DODOV1` action from all chains:
   * Arbitrum
@@ -32,9 +42,6 @@
   * `BRIDGE_TO_XBRIDGE`
 * Add `BRIDGE_TO_STARGATE_V2` action to BridgeSettler on Tempo with
   LZD messaging fees
-* Fix a `metaTx` malleability bug in `CrossChainReceiverFactory`
-  (contract is not deployed; no funds at risk) after a report in
-  Immunefi bug 78645
 
 ## 2026-12-09
 
