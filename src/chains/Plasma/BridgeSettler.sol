@@ -9,8 +9,9 @@ import {BridgeSettler, BridgeSettlerBase} from "../../bridge/BridgeSettler.sol";
 import {StargateV2} from "../../core/StargateV2.sol";
 import {DeBridge} from "../../core/DeBridge.sol";
 import {Across} from "../../core/Across.sol";
+import {Eco} from "../../core/Eco.sol";
 
-contract PlasmaBridgeSettler is BridgeSettler, StargateV2, DeBridge, Across {
+contract PlasmaBridgeSettler is BridgeSettler, StargateV2, DeBridge, Across, Eco {
     constructor(bytes20 gitCommit) BridgeSettlerBase(gitCommit) {
         assert(block.chainid == 9745 || block.chainid == 31337);
     }
@@ -34,6 +35,9 @@ contract PlasmaBridgeSettler is BridgeSettler, StargateV2, DeBridge, Across {
         } else if (action == uint32(IBridgeSettlerActions.BRIDGE_NATIVE_TO_ACROSS.selector)) {
             (address spoke, bytes memory depositData) = abi.decode(data, (address, bytes));
             bridgeNativeToAcross(spoke, depositData);
+        } else if (action == uint32(IBridgeSettlerActions.BRIDGE_TO_ECO.selector)) {
+            bytes memory publishAndFundData = abi.decode(data, (bytes));
+            bridgeToEco(publishAndFundData);
         } else {
             return false;
         }

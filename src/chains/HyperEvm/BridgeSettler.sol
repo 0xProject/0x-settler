@@ -9,13 +9,14 @@ import {DeBridge} from "../../core/DeBridge.sol";
 import {Across} from "../../core/Across.sol";
 import {Mayan} from "../../core/Mayan.sol";
 import {XBridge} from "../../core/XBridge.sol";
+import {Eco} from "../../core/Eco.sol";
 
 import {BlockHyperEvmSystemContracts} from "./BlockHyperEvmSystemContracts.sol";
 
 // Solidity inheritance is stupid
 import {SettlerAbstract} from "../../SettlerAbstract.sol";
 
-contract HyperEvmBridgeSettler is BridgeSettler, BlockHyperEvmSystemContracts, DeBridge, Across, Mayan, XBridge {
+contract HyperEvmBridgeSettler is BridgeSettler, BlockHyperEvmSystemContracts, DeBridge, Across, Mayan, XBridge, Eco {
     constructor(bytes20 gitCommit) BridgeSettlerBase(gitCommit) {
         assert(block.chainid == 999 || block.chainid == 31337);
     }
@@ -45,6 +46,9 @@ contract HyperEvmBridgeSettler is BridgeSettler, BlockHyperEvmSystemContracts, D
         } else if (action == uint32(IBridgeSettlerActions.BRIDGE_TO_XBRIDGE.selector)) {
             bytes memory sendData = abi.decode(data, (bytes));
             bridgeToXBridge(sendData);
+        } else if (action == uint32(IBridgeSettlerActions.BRIDGE_TO_ECO.selector)) {
+            bytes memory publishAndFundData = abi.decode(data, (bytes));
+            bridgeToEco(publishAndFundData);
         } else {
             return false;
         }

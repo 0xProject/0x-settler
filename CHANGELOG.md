@@ -12,6 +12,9 @@
 
 ### Non-breaking changes
 
+* Add `BRIDGE_TO_ECO` action to BridgeSettler on Mainnet, Arbitrum, Arc, Base,
+  HyperEvm, Monad, Optimism, Plasma, Polygon, Unichain, and WorldChain for
+  bridging through Eco Routes intents
 * The following BridgeSettler actions reserve one base unit when deriving an
   amount from the contract's ERC-20 balance:
   * `BRIDGE_ERC20_TO_ACROSS`

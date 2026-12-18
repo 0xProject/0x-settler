@@ -9,10 +9,11 @@ import {Across} from "../../core/Across.sol";
 import {Mayan} from "../../core/Mayan.sol";
 import {StargateV2} from "../../core/StargateV2.sol";
 import {DeBridge} from "../../core/DeBridge.sol";
+import {Eco} from "../../core/Eco.sol";
 
 import {IMsgSender} from "../../interfaces/IMsgSender.sol";
 
-contract BaseBridgeSettler is IMsgSender, BridgeSettler, Across, Mayan, StargateV2, DeBridge {
+contract BaseBridgeSettler is IMsgSender, BridgeSettler, Across, Mayan, StargateV2, DeBridge, Eco {
     constructor(bytes20 gitCommit) BridgeSettlerBase(gitCommit) {
         assert(block.chainid == 8453 || block.chainid == 31337);
     }
@@ -42,6 +43,9 @@ contract BaseBridgeSettler is IMsgSender, BridgeSettler, Across, Mayan, Stargate
         } else if (action == uint32(IBridgeSettlerActions.BRIDGE_TO_DEBRIDGE.selector)) {
             (uint256 globalFee, bytes memory createOrderData) = abi.decode(data, (uint256, bytes));
             bridgeToDeBridge(globalFee, createOrderData);
+        } else if (action == uint32(IBridgeSettlerActions.BRIDGE_TO_ECO.selector)) {
+            bytes memory publishAndFundData = abi.decode(data, (bytes));
+            bridgeToEco(publishAndFundData);
         } else {
             return false;
         }

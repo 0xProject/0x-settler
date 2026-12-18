@@ -12,8 +12,9 @@ import {StargateV2} from "../../core/StargateV2.sol";
 import {DeBridge} from "../../core/DeBridge.sol";
 import {NucleusTeller} from "../../core/NucleusTeller.sol";
 import {XBridge} from "../../core/XBridge.sol";
+import {Eco} from "../../core/Eco.sol";
 
-contract MainnetBridgeSettler is BridgeSettler, Across, Mayan, StargateV2, DeBridge, NucleusTeller, XBridge {
+contract MainnetBridgeSettler is BridgeSettler, Across, Mayan, StargateV2, DeBridge, NucleusTeller, XBridge, Eco {
     constructor(bytes20 gitCommit) BridgeSettlerBase(gitCommit) {
         assert(block.chainid == 1 || block.chainid == 31337);
     }
@@ -48,6 +49,9 @@ contract MainnetBridgeSettler is BridgeSettler, Across, Mayan, StargateV2, DeBri
         } else if (action == uint32(IBridgeSettlerActions.BRIDGE_TO_XBRIDGE.selector)) {
             bytes memory sendData = abi.decode(data, (bytes));
             bridgeToXBridge(sendData);
+        } else if (action == uint32(IBridgeSettlerActions.BRIDGE_TO_ECO.selector)) {
+            bytes memory publishAndFundData = abi.decode(data, (bytes));
+            bridgeToEco(publishAndFundData);
         } else {
             return false;
         }

@@ -153,8 +153,8 @@ contract TempoStargateV2Sender {
         IOFT.SendParam memory sendParam = IOFT.SendParam({
             dstEid: 30101,
             to: bytes32(uint256(uint160(address(this)))),
-            amountLD: amount,
-            minAmountLD: amount,
+            amountLD: amount - 1,
+            minAmountLD: amount - 1,
             extraOptions: "",
             composeMsg: "",
             oftCmd: ""
@@ -208,8 +208,8 @@ contract TempoStargateV2Sender {
             abi.encodeCall(bridgeSettler.execute, (actions, bytes32(0)))
         );
         require(token.balanceOf(address(this)) == balanceBefore - total, "incorrect payment");
-        require(token.totalSupply() == supplyBefore - amount, "incorrect burn");
-        require(token.balanceOf(address(bridgeSettler)) == 0, "unspent bridge token");
+        require(token.totalSupply() == supplyBefore - (amount - 1), "incorrect burn");
+        require(token.balanceOf(address(bridgeSettler)) == 1, "unspent bridge token");
         require(lzd.balanceOf(address(bridgeSettler)) == 0, "unspent messaging fee");
     }
 }
