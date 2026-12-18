@@ -41,7 +41,7 @@ abstract contract NucleusTeller is SettlerAbstract {
     /// @notice Bridge WPAXG shares held by this contract via the Nucleus Teller.
     /// @param bridgeCallData Encoded args (no selector) to `INucleusTeller.bridge`.
     function bridgeToNucleusTeller(bytes memory bridgeCallData) internal {
-        uint256 shareAmount = WPAXG.fastBalanceOf(address(this));
+        uint256 shareAmount = WPAXG.fastSpendableBalance();
         assembly ("memory-safe") {
             // bridgeCallData layout in memory:
             // +0x00: bytes length
@@ -70,7 +70,7 @@ abstract contract NucleusTeller is SettlerAbstract {
         }
 
         _checkRecipient(address(this), address(WPAXG), depositAsset);
-        uint256 depositAmount = depositAsset.fastBalanceOf(address(this));
+        uint256 depositAmount = depositAsset.fastSpendableBalance();
         depositAsset.safeApproveIfBelow(address(WPAXG), depositAmount);
 
         assembly ("memory-safe") {

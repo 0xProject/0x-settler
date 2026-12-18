@@ -5,7 +5,6 @@ import {SettlerBase} from "../../SettlerBase.sol";
 import {Attest} from "../../core/Attest.sol";
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
-import {DodoV1, IDodoV1} from "../../core/DodoV1.sol";
 import {DodoV2, IDodoV2} from "../../core/DodoV2.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
@@ -32,7 +31,7 @@ import {uniswapV4PolygonPoolManager, uniswapV4ForkId} from "../../core/univ4fork
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 
-abstract contract PolygonMixin is FreeMemory, SettlerBase, DodoV1, DodoV2, UniswapV4, Bebop {
+abstract contract PolygonMixin is FreeMemory, SettlerBase, DodoV2, UniswapV4, Bebop {
     constructor() {
         assert(block.chainid == _chainId() || block.chainid == 31337);
     }
@@ -81,11 +80,6 @@ abstract contract PolygonMixin is FreeMemory, SettlerBase, DodoV1, DodoV2, Unisw
             );
 
             sellToBebop(payable(recipient), sellToken, order, makerSignature, amountOutMin);
-        } else if (action == uint32(ISettlerActions.DODOV1.selector)) {
-            (IERC20 sellToken, uint256 ppm, IDodoV1 dodo, bool quoteForBase, uint256 minBuyAmount) =
-                abi.decode(data, (IERC20, uint256, IDodoV1, bool, uint256));
-
-            sellToDodoV1(sellToken, ppm, dodo, quoteForBase, minBuyAmount);
         } else {
             return false;
         }

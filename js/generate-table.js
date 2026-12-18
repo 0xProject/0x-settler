@@ -158,17 +158,6 @@ tables.push(
     ),
     { stringLength: stringWidth }
   ),
-  // Dodo
-  markdownTable(
-    generateTable(
-      "DODO V1",
-      [
-        ["Settler", "DODO V1", "settler_dodoV1"],
-      ],
-      pairs
-    ),
-    { stringLength: stringWidth }
-  ),
   // Swap with buy token  fees comparisons
   markdownTable(
     generateTable(

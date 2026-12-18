@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.34;
 
-import {AbstractCommon} from "./Common.sol";
+import {XLayerCommon} from "./Common.sol";
 import {SettlerMetaTxn} from "../../SettlerMetaTxn.sol";
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
@@ -13,10 +13,9 @@ import {SettlerBase} from "../../SettlerBase.sol";
 import {AbstractContext} from "../../Context.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 import {Permit2PaymentBase} from "../../core/Permit2Payment.sol";
-import {UniswapV3Fork} from "../../core/UniswapV3Fork.sol";
 
 /// @custom:security-contact security@0x.org
-contract AbstractSettlerMetaTxn is SettlerMetaTxn, AbstractCommon {
+contract XLayerSettlerMetaTxn is SettlerMetaTxn, XLayerCommon {
     constructor(bytes20 gitCommit) SettlerBase(gitCommit) {}
 
     function _dispatchVIP(uint256 action, bytes calldata data, bytes calldata sig)
@@ -28,6 +27,21 @@ contract AbstractSettlerMetaTxn is SettlerMetaTxn, AbstractCommon {
     {
         if (super._dispatchVIP(action, data, sig)) {
             return true;
+        } else if (action == uint32(ISettlerActions.METATXN_UNISWAPV4_VIP.selector)) {
+            (
+                address recipient,
+                ISignatureTransfer.PermitTransferFrom memory permit,
+                uint8 forkId,
+                bool feeOnTransfer,
+                uint256 hashMul,
+                uint256 hashMod,
+                bytes memory fills,
+                uint256 amountOutMin
+            ) = abi.decode(
+                data, (address, ISignatureTransfer.PermitTransferFrom, uint8, bool, uint256, uint256, bytes, uint256)
+            );
+
+            sellToUniswapV4VIP(recipient, forkId, feeOnTransfer, hashMul, hashMod, fills, permit, sig, amountOutMin);
         } else {
             return false;
         }
@@ -38,10 +52,14 @@ contract AbstractSettlerMetaTxn is SettlerMetaTxn, AbstractCommon {
     function _dispatch(uint256 i, uint256 action, bytes calldata data, AllowedSlippage memory slippage)
         internal
         virtual
-        override(SettlerBase, AbstractCommon)
+        override(SettlerBase, XLayerCommon)
         returns (bool)
     {
         return super._dispatch(i, action, data, slippage);
+    }
+
+    function _msgSender() internal view virtual override(SettlerMetaTxn, AbstractContext) returns (address) {
+        return super._msgSender();
     }
 
     function _isRestrictedTarget(address target)
@@ -54,17 +72,12 @@ contract AbstractSettlerMetaTxn is SettlerMetaTxn, AbstractCommon {
         return super._isRestrictedTarget(target);
     }
 
-    function _msgSender() internal view virtual override(SettlerMetaTxn, AbstractContext) returns (address) {
-        return super._msgSender();
-    }
-
-    function _isEraVmUniV3Fork(uint8 forkId)
+    function _fallback(bytes calldata data)
         internal
-        pure
         virtual
-        override(AbstractCommon, UniswapV3Fork)
-        returns (bool)
+        override(Permit2PaymentAbstract, XLayerCommon)
+        returns (bool, bytes memory)
     {
-        return super._isEraVmUniV3Fork(forkId);
+        return super._fallback(data);
     }
 }

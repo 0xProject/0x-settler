@@ -7,7 +7,6 @@ import {Select} from "../../core/Select.sol";
 import {FreeMemory} from "../../utils/FreeMemory.sol";
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
-import {DodoV1, IDodoV1} from "../../core/DodoV1.sol";
 
 import {ISettlerActions} from "../../ISettlerActions.sol";
 import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
@@ -32,7 +31,7 @@ import {lynexFactory, lynexInitHash, lynexForkId} from "../../core/univ3forks/Ly
 // Solidity inheritance is stupid
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 
-abstract contract LineaMixin is FreeMemory, SettlerBase, DodoV1 {
+abstract contract LineaMixin is FreeMemory, SettlerBase {
     constructor() {
         assert(block.chainid == _chainId() || block.chainid == 31337);
     }
@@ -44,17 +43,12 @@ abstract contract LineaMixin is FreeMemory, SettlerBase, DodoV1 {
     function _dispatch(uint256 i, uint256 action, bytes calldata data, AllowedSlippage memory slippage)
         internal
         virtual
-        override(SettlerSwapAbstract, SettlerBase)
+        override(/* SettlerSwapAbstract, */ SettlerBase)
         DANGEROUS_freeMemory
         returns (bool)
     {
         if (super._dispatch(i, action, data, slippage)) {
             return true;
-        } else if (action == uint32(ISettlerActions.DODOV1.selector)) {
-            (IERC20 sellToken, uint256 ppm, IDodoV1 dodo, bool quoteForBase, uint256 minBuyAmount) =
-                abi.decode(data, (IERC20, uint256, IDodoV1, bool, uint256));
-
-            sellToDodoV1(sellToken, ppm, dodo, quoteForBase, minBuyAmount);
         } else {
             return false;
         }

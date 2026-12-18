@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity =0.8.34;
 
-import {AbstractSettlerMetaTxn} from "./MetaTxn.sol";
+import {XLayerSettlerMetaTxn} from "./MetaTxn.sol";
 import {SettlerIntent} from "../../SettlerIntent.sol";
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
@@ -16,11 +16,10 @@ import {SettlerIntent} from "../../SettlerIntent.sol";
 import {AbstractContext, Context} from "../../Context.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 import {Permit2PaymentMetaTxn} from "../../core/Permit2Payment.sol";
-import {UniswapV3Fork} from "../../core/UniswapV3Fork.sol";
 
 /// @custom:security-contact security@0x.org
-contract AbstractSettlerIntent is SettlerIntent, AbstractSettlerMetaTxn {
-    constructor(bytes20 gitCommit) AbstractSettlerMetaTxn(gitCommit) {}
+contract XLayerSettlerIntent is SettlerIntent, XLayerSettlerMetaTxn {
+    constructor(bytes20 gitCommit) XLayerSettlerMetaTxn(gitCommit) {}
 
     // Solidity inheritance is stupid
     function executeMetaTxn(
@@ -35,19 +34,10 @@ contract AbstractSettlerIntent is SettlerIntent, AbstractSettlerMetaTxn {
 
     function _dispatch(uint256 i, uint256 action, bytes calldata data, AllowedSlippage memory slippage)
         internal
-        override(AbstractSettlerMetaTxn, SettlerBase)
+        override(XLayerSettlerMetaTxn, SettlerBase)
         returns (bool)
     {
         return super._dispatch(i, action, data, slippage);
-    }
-
-    function _isEraVmUniV3Fork(uint8 forkId)
-        internal
-        pure
-        override(AbstractSettlerMetaTxn, UniswapV3Fork)
-        returns (bool)
-    {
-        return super._isEraVmUniV3Fork(forkId);
     }
 
     function _isForwarded() internal view override(AbstractContext, Context, SettlerIntent) returns (bool) {
@@ -58,7 +48,7 @@ contract AbstractSettlerIntent is SettlerIntent, AbstractSettlerMetaTxn {
         return super._msgData();
     }
 
-    function _msgSender() internal view override(SettlerIntent, AbstractSettlerMetaTxn) returns (address) {
+    function _msgSender() internal view override(SettlerIntent, XLayerSettlerMetaTxn) returns (address) {
         return super._msgSender();
     }
 
@@ -76,7 +66,7 @@ contract AbstractSettlerIntent is SettlerIntent, AbstractSettlerMetaTxn {
 
     function _dispatchVIP(uint256 action, bytes calldata data, bytes calldata sig)
         internal
-        override(AbstractSettlerMetaTxn, SettlerMetaTxn)
+        override(XLayerSettlerMetaTxn, SettlerMetaTxn)
         returns (bool)
     {
         return super._dispatchVIP(action, data, sig);
@@ -104,9 +94,18 @@ contract AbstractSettlerIntent is SettlerIntent, AbstractSettlerMetaTxn {
         internal
         view
         virtual
-        override(AbstractSettlerMetaTxn, SettlerIntent)
+        override(XLayerSettlerMetaTxn, SettlerIntent)
         returns (bool)
     {
         return super._isRestrictedTarget(target);
+    }
+
+    function _fallback(bytes calldata data)
+        internal
+        virtual
+        override(Permit2PaymentAbstract, XLayerSettlerMetaTxn)
+        returns (bool, bytes memory)
+    {
+        return super._fallback(data);
     }
 }

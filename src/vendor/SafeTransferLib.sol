@@ -3,12 +3,15 @@ pragma solidity >=0.8.25;
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {Math} from "../utils/UnsafeMath.sol";
+import {Ternary} from "../utils/Ternary.sol";
 
 /// @notice Safe ETH and ERC20 transfer library that gracefully handles missing return values.
 /// @author Modified from Solady (https://github.com/vectorized/solady/blob/main/src/utils/SafeTransferLib.sol)
 /// @author Modified from Solmate (https://github.com/transmissions11/solmate/blob/main/src/utils/SafeTransferLib.sol)
 /// @dev Note that none of the functions in this library check that a token has code at all! That responsibility is delegated to the caller.
 library SafeTransferLib {
+    using Ternary for bool;
+
     /*//////////////////////////////////////////////////////////////
                              ETH OPERATIONS
     //////////////////////////////////////////////////////////////*/
@@ -51,6 +54,12 @@ library SafeTransferLib {
     // Retain one wei to avoid clearing the ERC20 balance slot.
     function fastSpendableBalance(IERC20 token) internal view returns (uint256) {
         return Math.saturatingDec(fastBalanceOf(token, address(this)));
+    }
+
+    // Retain one wei like above, but never return less than the requested amount.
+    function fastTokenBalanceCapped(IERC20 token, uint256 amount) internal view returns (uint256 r) {
+        r = fastSpendableBalance(token);
+        r = (amount > r).ternary(amount, r);
     }
 
     function safeTransferFrom(IERC20 token, address from, address to, uint256 amount) internal {

@@ -17,9 +17,9 @@ library SafeConfig {
                 || block.chainid == 130 // unichain
                 || block.chainid == 137 // polygon
                 || block.chainid == 143 // monad
+                || block.chainid == 196 // xlayer
                 || block.chainid == 480 // worldchain
                 || block.chainid == 999 // hyperevm
-                || block.chainid == 2741 // abstract
                 || block.chainid == 4217 // tempo
                 || block.chainid == 4663 // robinhood
                 || block.chainid == 5042 // arc
@@ -46,39 +46,7 @@ library SafeConfig {
                 || block.chainid == 130 // unichain
                 || block.chainid == 137 // polygon
                 || block.chainid == 143 // monad
-                || block.chainid == 480 // worldchain
-                || block.chainid == 999 // hyperevm
-                || block.chainid == 2741 // abstract
-                || block.chainid == 4217 // tempo
-                || block.chainid == 4663 // robinhood
-                || block.chainid == 5042 // arc
-                || block.chainid == 8453 // base
-                || block.chainid == 9745 // plasma
-                || block.chainid == 42161 // arbitrum
-                || block.chainid == 43114 // avalanche
-                || block.chainid == 57073 // ink
-                || block.chainid == 59144 // linea
-                || block.chainid == 99901 // elysium
-                || block.chainid == 11155111 // sepolia
-        ) {
-            return false;
-        }
-        revert(string.concat("Unrecognized chainid ", ItoA.itoa(block.chainid)));
-    }
-
-    function isEraVm() internal view returns (bool) {
-        if (
-            block.chainid == 2741 // abstract
-        ) {
-            return true;
-        }
-        if (
-            block.chainid == 1 // ethereum
-                || block.chainid == 10 // optimism
-                || block.chainid == 56 // bnb
-                || block.chainid == 130 // unichain
-                || block.chainid == 137 // polygon
-                || block.chainid == 143 // monad
+                || block.chainid == 196 // xlayer
                 || block.chainid == 480 // worldchain
                 || block.chainid == 999 // hyperevm
                 || block.chainid == 4217 // tempo
@@ -120,13 +88,12 @@ library SafeConfig {
 
     // forgefmt: disable-next-line
     function getDeploymentSafeSigners() internal view returns (address[] memory) { // this is non-pure (view) on purpose
-        address[] memory result = new address[](6);
+        address[] memory result = new address[](5);
         result[0] = 0x24420bC8C760787F3eEF3b809e81f44d31a9c5A2; // Jacob
         result[1] = 0x052809d05DC83F317b2f578710411e6cbF88AC5a; // Josh
         result[2] = 0xDCa4ee0070b4aa44b30D8af22F3CBbb2cC859dAf; // Kevin
         result[3] = 0xD6B66609E5C05210BE0A690aB3b9788BA97aFa60; // Duncan
         result[4] = 0xfE36AB308C8cBF8874fA9FD44FF40096E96e3154; // Lazaro
-        result[5] = 0x07DEE4CfA991D7a815CE878767FF1405406aF765; // Joshua
         return result;
     }
 

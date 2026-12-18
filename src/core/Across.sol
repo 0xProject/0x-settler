@@ -53,7 +53,7 @@ abstract contract Across is SettlerAbstract {
             inputToken := mload(add(0x60, depositData))
         }
         _checkRecipient(address(this), spoke, inputToken);
-        uint256 amount = inputToken.fastBalanceOf(address(this));
+        uint256 amount = inputToken.fastSpendableBalance();
         inputToken.safeApproveIfBelow(spoke, amount);
         _bridgeToAcross(amount, 0 wei, spoke, depositData);
     }

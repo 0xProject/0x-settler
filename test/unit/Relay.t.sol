@@ -43,7 +43,7 @@ contract RelayTest is BridgeSettlerUnitTest, Utils {
 
         vm.expectEmit(true, true, true, true);
         emit Relay.RelayAction(requestId);
-        vm.expectCall(address(token), abi.encodePacked(abi.encodeCall(IERC20.transfer, (to, amount)), requestId));
+        vm.expectCall(address(token), abi.encodePacked(abi.encodeCall(IERC20.transfer, (to, amount - 1)), requestId));
         ALLOWANCE_HOLDER.exec(
             address(bridgeSettler),
             address(token),
@@ -52,6 +52,24 @@ contract RelayTest is BridgeSettlerUnitTest, Utils {
             abi.encodeCall(bridgeSettler.execute, (bridgeActions, bytes32(0)))
         );
 
-        assertEq(token.balanceOf(to), amount, "Assets were not received");
+        assertEq(token.balanceOf(address(bridgeSettler)), 1);
+        assertEq(token.balanceOf(to), amount - 1, "Assets were not received");
+    }
+
+    function testBridgeERC20PropagatesTransferRevert() public {
+        address to = makeAddr("to");
+        bytes32 requestId = keccak256("requestId - ERC20 transfer");
+        uint256 amount = 1000;
+        bytes memory reason = abi.encodeWithSignature("Error(string)", "token transfer refused");
+        bytes[] memory bridgeActions = ActionDataBuilder.build(
+            abi.encodeCall(IBridgeSettlerActions.BRIDGE_ERC20_TO_RELAY, (address(token), to, requestId))
+        );
+
+        deal(address(token), address(bridgeSettler), amount);
+        vm.mockCallRevert(
+            address(token), abi.encodePacked(abi.encodeCall(IERC20.transfer, (to, amount - 1)), requestId), reason
+        );
+        vm.expectRevert(reason);
+        bridgeSettler.execute(bridgeActions, bytes32(0));
     }
 }

@@ -102,7 +102,13 @@ abstract contract LayerZeroOFT is SettlerAbstract {
             nativeFee += updatedInputAmount;
         } else {
             _checkRecipient(address(this), oft, token);
-            updatedInputAmount = token.fastBalanceOf(address(this));
+            uint256 quotedAmount;
+            assembly ("memory-safe") {
+                // `amountLD` field of the `IOFT.SendParam` argument (see the layout below)
+                let sendDataPtr := add(0x20, sendData)
+                quotedAmount := mload(add(0x40, add(mload(sendDataPtr), sendDataPtr)))
+            }
+            updatedInputAmount = token.fastTokenBalanceCapped(quotedAmount);
             token.safeApproveIfBelow(oft, updatedInputAmount);
         }
 

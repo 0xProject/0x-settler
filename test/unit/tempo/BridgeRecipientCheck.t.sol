@@ -17,6 +17,7 @@ import {IRouterClient, IOnRamp} from "src/core/CCIP.sol";
 import {IDlnSource, DLN_SOURCE} from "src/core/DeBridge.sol";
 import {IOFT} from "src/core/LayerZeroOFT.sol";
 import {MAYAN_FORWARDER} from "src/core/Mayan.sol";
+import {IEcoPortal} from "src/core/Eco.sol";
 import {INucleusTeller} from "src/core/NucleusTeller.sol";
 import {ReceivePolicyBlocked, ConfusedDeputy} from "src/core/SettlerErrors.sol";
 
@@ -163,6 +164,15 @@ contract BridgeRecipientCheckUnitTest is BridgeSettlerTestBase {
         );
     }
 
+    function test_RecipientCheck_Eco_Creator_Reverts() public {
+        IEcoPortal.Reward memory reward;
+        reward.creator = recipient;
+        reward.tokens = new IEcoPortal.TokenAmount[](1);
+        reward.tokens[0] = IEcoPortal.TokenAmount({token: address(token), amount: 1 ether});
+        bytes memory data = abi.encodeCall(IEcoPortal.publishAndFund, (0, "", reward, false)).popSelector();
+        _expectBlocked(abi.encodeCall(IBridgeSettlerActions.BRIDGE_TO_ECO, (data)), recipient);
+    }
+
     function test_RecipientCheck_CCIP_TokenPool_Reverts() public {
         address onRamp = makeAddr("onRamp");
         uint64 destinationChainSelector = type(uint64).max;
@@ -229,8 +239,8 @@ contract BridgeRecipientCheckUnitTest is BridgeSettlerTestBase {
             abi.encodeCall(IBridgeSettlerActions.BRIDGE_ERC20_TO_RELAY, (address(token), recipient, bytes32(0)))
         );
         assertTrue(tempo.execute(actions, bytes32(0)));
-        assertEq(token.balanceOf(recipient), 1 ether);
-        assertEq(token.balanceOf(address(tempo)), 0);
+        assertEq(token.balanceOf(recipient), 1 ether - 1);
+        assertEq(token.balanceOf(address(tempo)), 1);
     }
 
     function test_RecipientCheck_TempoTransferFrom_SelfTIP20_Transfers() public {

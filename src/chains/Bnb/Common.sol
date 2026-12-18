@@ -6,7 +6,6 @@ import {Attest} from "../../core/Attest.sol";
 
 import {IERC20} from "@forge-std/interfaces/IERC20.sol";
 import {MaverickV2, IMaverickV2Pool} from "../../core/MaverickV2.sol";
-import {DodoV1, IDodoV1} from "../../core/DodoV1.sol";
 import {DodoV2, IDodoV2} from "../../core/DodoV2.sol";
 import {UniswapV4} from "../../core/UniswapV4.sol";
 import {IPoolManager} from "../../core/UniswapV4Types.sol";
@@ -54,17 +53,7 @@ import {uniswapV4BnbPoolManager, uniswapV4ForkId} from "../../core/univ4forks/Un
 import {SettlerSwapAbstract} from "../../SettlerAbstract.sol";
 import {Permit2PaymentAbstract} from "../../core/Permit2PaymentAbstract.sol";
 
-abstract contract BnbMixin is
-    FreeMemory,
-    SettlerBase,
-    MaverickV2,
-    DodoV1,
-    DodoV2,
-    UniswapV4,
-    PancakeInfinity,
-    Bebop,
-    FluxPool
-{
+abstract contract BnbMixin is FreeMemory, SettlerBase, MaverickV2, DodoV2, UniswapV4, PancakeInfinity, Bebop, FluxPool {
     using FastLogic for bool;
 
     constructor() {
@@ -139,11 +128,6 @@ abstract contract BnbMixin is
                 abi.decode(data, (address, IERC20, uint256, IDodoV2, bool, uint256));
 
             sellToDodoV2(recipient, sellToken, ppm, dodo, quoteForBase, minBuyAmount);
-        } else if (action == uint32(ISettlerActions.DODOV1.selector)) {
-            (IERC20 sellToken, uint256 ppm, IDodoV1 dodo, bool quoteForBase, uint256 minBuyAmount) =
-                abi.decode(data, (IERC20, uint256, IDodoV1, bool, uint256));
-
-            sellToDodoV1(sellToken, ppm, dodo, quoteForBase, minBuyAmount);
         } else {
             return false;
         }

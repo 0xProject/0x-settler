@@ -6,8 +6,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": true,
-      "eraVm": false
+      "amsterdam": true
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate",
@@ -57,8 +56,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate",
@@ -108,8 +106,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate",
@@ -159,8 +156,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "--legacy",
     "extraScriptFlags": "--isolate",
@@ -210,8 +206,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "--legacy",
     "extraScriptFlags": "--isolate",
@@ -261,8 +256,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "--legacy",
     "extraScriptFlags": "--isolate --skip-simulation",
@@ -312,8 +306,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate",
@@ -363,8 +356,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": false,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate",
@@ -414,8 +406,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate",
@@ -465,8 +456,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "--legacy",
     "extraScriptFlags": "--isolate",
@@ -516,8 +506,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "--legacy",
     "extraScriptFlags": "--isolate",
@@ -566,8 +555,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "--legacy",
     "extraScriptFlags": "--isolate",
@@ -618,8 +606,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": false,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate",
@@ -669,8 +656,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": false,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate",
@@ -719,8 +705,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate --skip-simulation",
@@ -762,55 +747,6 @@
     "sourcifyApi": "https://sourcify-api-monad.blockvision.org/",
     "etherscanApi": "https://api.etherscan.io/v2/api?chainid=143"
   },
-  "abstract": {
-    "chainId": 2741,
-    "displayName": "Abstract",
-    "wnative": "0x3439153EB7AF838Ad19d56E1571FBD09333C2809",
-    "hardfork": {
-      "shanghai": true,
-      "cancun": true,
-      "osaka": false,
-      "amsterdam": false,
-      "eraVm": true
-    },
-    "extraFlags": "",
-    "extraScriptFlags": "",
-    "gasMultiplierPercent": 500,
-    "minGasPriceGwei": 1,
-    "safe": {
-      "v1.3.0": {
-        "toehold": "0xaECDbB0a3B1C6D1Fe1755866e330D82eC81fD4FD",
-        "singleton": "0x1727c2c531cf966f902E5927b98490fDFb3b2b70",
-        "factory": "0xDAec33641865E4651fB43181C6DB6f7232Ee91c2",
-        "fallback": "0x2f870a80647BbC554F3a0EBD093f11B4d2a7492A",
-        "multiCall": "0xf220D3b4DFb23C4ade8C88E526C1353AbAcbC38F",
-        "migration": {
-          "v1.4.1": "0x817756C6c555A94BCEE39eB5a102AbC1678b09A7"
-        }
-      },
-      "v1.4.1": {
-        "toehold": "0xaECDbB0a3B1C6D1Fe1755866e330D82eC81fD4FD",
-        "singleton": "0x610fcA2e0279Fa1F8C00c8c2F71dF522AD469380",
-        "factory": "0xc329D02fd8CB2fc13aa919005aF46320794a8629",
-        "fallback": "0x9301E98DD367135f21bdF66f342A249c9D5F9069",
-        "multiCall": "0x0408EF011960d02349d50286D20531229BCef773"
-      },
-      "apiUrl": "https://transaction.safe.abs.xyz/api"
-    },
-    "deployment": {
-      "forwardingMultiCall": "0x00000000000000CF9E3c5A26621af382fA17f24f",
-      "crossChainFactory": "0x00000000000000304861c3aDfb80dd5ebeC96325",
-      "allowanceHolder": "0x0000000000001fF3684f28c67538d4D072C22734",
-      "deployer": "0x00000000000004533Fe15556B1E086BB1A72cEae"
-    },
-    "governance": {
-      "upgradeSafe": "0x0a3ba9036e62df32fAeC7753c3372B4375c6E20A",
-      "deploymentSafe": "0xcF20bD8fbd83C484a34A3f48B30612b42E87e7bb",
-      "pause": "0x1CeC01DC0fFEE5eB5aF47DbEc1809F2A7c601C30",
-      "timelock": "0x9Ee6c2b1F81eFC371e6fD5fb6A9D3578c36bb969"
-    },
-    "etherscanApi": "https://api.etherscan.io/v2/api?chainid=2741"
-  },
   "tempo": {
     "chainId": 4217,
     "displayName": "Tempo",
@@ -819,8 +755,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "--legacy",
     "extraScriptFlags": "--isolate",
@@ -867,8 +802,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "--legacy",
     "extraScriptFlags": "--isolate --skip-simulation",
@@ -918,8 +852,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "",
     "extraScriptFlags": "--isolate",
@@ -969,8 +902,7 @@
       "shanghai": true,
       "cancun": true,
       "osaka": true,
-      "amsterdam": false,
-      "eraVm": false
+      "amsterdam": false
     },
     "extraFlags": "--legacy",
     "extraScriptFlags": "--isolate --skip-simulation",
@@ -1010,5 +942,55 @@
       "forwardingMultiCall": "0x00000000000000CF9E3c5A26621af382fA17f24f",
       "crossChainFactory": null
     }
+  },
+  "xlayer": {
+    "chainId": 196,
+    "displayName": "XLayer",
+    "hardfork": {
+      "shanghai": true,
+      "cancun": true,
+      "osaka": false,
+      "amsterdam": false
+    },
+    "extraFlags": "--legacy",
+    "extraScriptFlags": "--isolate",
+    "gasMultiplierPercent": 200,
+    "minGasPriceGwei": 1,
+    "wnative": "0xe538905cf8410324e03A5A23C1c177a474D59b2b",
+    "safe": {
+      "v1.3.0": {
+        "toehold": "0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7",
+        "singleton": "0xfb1bffC9d739B8D520DaF37dF666da4C687191EA",
+        "factory": "0xC22834581EbC8527d974F8a1c97E1bEA4EF910BC",
+        "fallback": "0x017062a1dE2FE6b99BE3d9d37841FeD19F573804",
+        "multiCall": "0xA1dabEF33b3B82c7814B6D82A79e50F4AC44102B",
+        "migration": {
+          "v1.4.1": "0x526643F69b81B008F46d95CD5ced5eC0edFFDaC6"
+        }
+      },
+      "v1.4.1": {
+        "toehold": "0x914d7Fec6aaC8cd542e72Bca78B30650d45643d7",
+        "singleton": "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762",
+        "factory": "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67",
+        "fallback": "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99",
+        "multiCall": "0x9641d764fc13c8B624c04430C7356C1C7C8102e2"
+      },
+      "apiUrl": "https://api.safe.global/tx-service/okb/api"
+    },
+    "governance": {
+      "upgradeSafe": "0xf36b9f50E59870A24F42F9Ba43b2aD0A4b8f2F51",
+      "deploymentSafe": "0x8E5DE7118a596E99B0563D3022039c11927f4827",
+      "pause": "0x1CeC01DC0fFEE5eB5aF47DbEc1809F2A7c601C30",
+      "daoSafe": "0x97A8620F5c88Cb4A1d9C2E18b0d3CA1eEF59d471",
+      "timelock": "0x1362633C760fabA323BC8a6F2fB8101DebBb6CD3"
+    },
+    "deployment": {
+      "deployer": "0x00000000000004533Fe15556B1E086BB1A72cEae",
+      "allowanceHolder": "0x0000000000001fF3684f28c67538d4D072C22734",
+      "forwardingMultiCall": "0x00000000000000CF9E3c5A26621af382fA17f24f",
+      "crossChainFactory": null
+    },
+    "etherscanApi": "https://www.oklink.com/api/v5/explorer/contract/verify-source-code-plugin/XLAYER",
+    "sourcifyApi": "https://sourcify.dev/server/"
   }
 }
