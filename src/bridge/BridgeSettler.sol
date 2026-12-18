@@ -9,6 +9,7 @@ import {ISignatureTransfer} from "@permit2/interfaces/ISignatureTransfer.sol";
 import {IBridgeSettlerActions} from "./IBridgeSettlerActions.sol";
 import {Permit2PaymentTakerSubmitted} from "../core/Permit2Payment.sol";
 import {Permit2PaymentAbstract} from "../core/Permit2PaymentAbstract.sol";
+import {Nonce} from "../deployer/Nonce.sol";
 
 interface IBridgeSettlerTakerSubmitted {
     function execute(bytes[] calldata, bytes32) external payable returns (bool);
@@ -17,6 +18,15 @@ interface IBridgeSettlerTakerSubmitted {
 abstract contract BridgeSettler is IBridgeSettlerTakerSubmitted, Permit2PaymentTakerSubmitted, BridgeSettlerBase {
     using CalldataDecoder for bytes[];
     using UnsafeMath for uint256;
+
+    uint256 private immutable _deployNonce;
+
+    constructor() {
+        if (block.chainid != 31337) {
+            (, Nonce nonce) = _DEPLOYER.deployInfo(address(this));
+            _deployNonce = Nonce.unwrap(nonce);
+        }
+    }
 
     function _tokenId() internal pure override returns (uint256) {
         return 5;
@@ -72,6 +82,10 @@ abstract contract BridgeSettler is IBridgeSettlerTakerSubmitted, Permit2PaymentT
         }
 
         return true;
+    }
+
+    function msgSenderAndNonce() external view returns (address, uint256) {
+        return (_msgSender(), _deployNonce);
     }
 
     function _hasMetaTxn() internal pure virtual override returns (bool) {
