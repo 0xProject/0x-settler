@@ -2,6 +2,7 @@
 
 ### Breaking changes
 
+* Remove support for Abstract, including EraVM contract builds and deployments
 * Remove `DODOV1` action from all chains:
   * Arbitrum
   * Bnb

@@ -36,7 +36,7 @@ if (( chainid == 4217 )) ; then
     transaction_gas_limit=$tempo_gas_limit
     transaction_gas_limit_description='Tempo gas limit'
     maybe_tx_gas_limit=()
-elif (( chainid == 5000 )) || [[ $era_vm = [Tt]rue ]] ; then
+elif (( chainid == 5000 )) ; then
     transaction_gas_limit=0
     transaction_gas_limit_description=
     maybe_tx_gas_limit=()
