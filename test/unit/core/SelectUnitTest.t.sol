@@ -410,14 +410,30 @@ contract SelectUnitTest is Permit2Signature, DeployPermit2 {
         assertEq(finisher.callCount(), 1, "final candidate ran uncapped");
     }
 
-    function test_fallback_zeroGasCapWithMultipleCandidates_reverts() public {
+    function test_fallback_zeroGasCap_fallsBack() public {
+        p0.set(7 ether, true);
+        p1.set(7 ether, false);
+        _runAction(
+            _selectAction(0, address(buy), new uint256[](2), _candidatePair(_candidate(address(p0)), _candidate(address(p1)))),
+            7 ether,
+            250_000
+        );
+        assertEq(p0.callCount(), 0);
+        assertEq(p1.callCount(), 1);
+        assertEq(buy.balanceOf(recipient), 7 ether);
+    }
+
+    function test_fallback_zeroGasCap_commitsPrimary() public {
         p0.set(7 ether, false);
-        bytes[][] memory candidates = _candidatePair(_candidate(address(p0)), _candidate(address(p1)));
-
-        vm.expectRevert();
-        _runAction(_selectAction(0, address(buy), new uint256[](2), candidates), 0, 1_000_000);
-
-        assertEq(p0.callCount(), 0, "first candidate not attempted without a cap");
+        p1.set(5 ether, false);
+        _runAction(
+            _selectAction(0, address(buy), new uint256[](2), _candidatePair(_candidate(address(p0)), _candidate(address(p1)))),
+            7 ether,
+            250_000
+        );
+        assertEq(p0.callCount(), 1);
+        assertEq(p1.callCount(), 0);
+        assertEq(buy.balanceOf(recipient), 7 ether);
     }
 
     function test_select_emitsNoSettlerLogs() public {
