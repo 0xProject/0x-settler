@@ -18,7 +18,7 @@ import {FreeMemory} from "../utils/FreeMemory.sol";
 
 import {Ternary} from "../utils/Ternary.sol";
 
-interface IBalancerV3Vault {
+interface IFrontierVault {
     /**
      * @notice Creates a context for a sequence of operations (i.e., "unlocks" the Vault).
      * @dev Performs a callback on msg.sender with arguments provided in `data`. The Callback is `transient`,
@@ -137,7 +137,7 @@ interface IBalancerV3Vault {
 }
 
 library UnsafeVault {
-    function unsafeSettle(IBalancerV3Vault vault, IERC20 token, uint256 amount) internal returns (uint256 credit) {
+    function unsafeSettle(IFrontierVault vault, IERC20 token, uint256 amount) internal returns (uint256 credit) {
         assembly ("memory-safe") {
             mstore(0x34, amount) // clobbers the upper (always zero) bits of the free memory pointer
             mstore(0x14, token)
@@ -154,7 +154,7 @@ library UnsafeVault {
         }
     }
 
-    function unsafeSwap(IBalancerV3Vault vault, IBalancerV3Vault.VaultSwapParams memory params)
+    function unsafeSwap(IFrontierVault vault, IFrontierVault.VaultSwapParams memory params)
         internal
         returns (uint256 amountIn, uint256 amountOut)
     {
@@ -212,8 +212,8 @@ library UnsafeVault {
     }
 
     function unsafeErc4626BufferWrapOrUnwrap(
-        IBalancerV3Vault vault,
-        IBalancerV3Vault.BufferWrapOrUnwrapParams memory params
+        IFrontierVault vault,
+        IFrontierVault.BufferWrapOrUnwrapParams memory params
     ) internal returns (uint256 amountIn, uint256 amountOut) {
         assembly ("memory-safe") {
             // `BufferWrapOrUnwrapParams` is a static type and contains no sub-objects (all its
@@ -242,17 +242,17 @@ library UnsafeVault {
     }
 }
 
-IBalancerV3Vault constant VAULT = IBalancerV3Vault(0xbA1333333333a1BA1108E8412f11850A5C319bA9);
+IFrontierVault constant VAULT = IFrontierVault(0xFF00009C1A83Ec25434522ef355b99e9a70000FF);
 
-abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
+abstract contract Frontier is SettlerSwapAbstract, FreeMemory {
     using SafeTransferLib for IERC20;
     using UnsafeMath for uint256;
     using NotesLib for NotesLib.Note[];
     using Ternary for bool;
 
-    using UnsafeVault for IBalancerV3Vault;
+    using UnsafeVault for IFrontierVault;
 
-    //// How to generate `fills` for BalancerV3:
+    //// How to generate `fills` for Frontier:
     ////
     //// Linearize your DAG of fills by doing a topological sort on the tokens involved. Swapping
     //// against a boosted pool (usually) creates 3 fills: wrap, swap, unwrap. The tokens involved
@@ -293,7 +293,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
     ////
     //// Repeat the process for each fill and concatenate the results without padding.
 
-    function sellToBalancerV3(
+    function sellToFrontier(
         address recipient,
         IERC20 sellToken,
         uint256 ppm,
@@ -304,7 +304,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
         uint256 amountOutMin
     ) internal returns (uint256 buyAmount) {
         bytes memory data = Encoder.encode(
-            uint32(IBalancerV3Vault.unlock.selector),
+            uint32(IFrontierVault.unlock.selector),
             recipient,
             sellToken,
             ppm,
@@ -324,17 +324,17 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
         // storage slot was not zeroed. This would happen by accident with negligible probability,
         // and is merely annoying if it does happen.
         bytes memory encodedBuyAmount =
-            _setOperatorAndCall(address(VAULT), data, uint32(uint256(uint160(recipient)) >> 128), _balV3Callback);
+            _setOperatorAndCall(address(VAULT), data, uint32(uint256(uint160(recipient)) >> 128), _frontierCallback);
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
             // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `balV3UnlockCallback` and that `balV3UnlockCallback` encoded the
+            // verbatim result from `frontierUnlockCallback` and that `frontierUnlockCallback` encoded the
             // buy amount correctly.
             buyAmount := mload(add(0x60, encodedBuyAmount))
         }
     }
 
-    function sellToBalancerV3VIP(
+    function sellToFrontierVIP(
         address recipient,
         bool feeOnTransfer,
         uint256 hashMul,
@@ -345,7 +345,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
         uint256 amountOutMin
     ) internal returns (uint256 buyAmount) {
         bytes memory data = Encoder.encodeVIP(
-            uint32(IBalancerV3Vault.unlock.selector),
+            uint32(IFrontierVault.unlock.selector),
             recipient,
             feeOnTransfer,
             hashMul,
@@ -357,27 +357,27 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
             amountOutMin,
             0
         );
-        // See comment in `sellToBalancerV3` about why `recipient` aliasing a valid selector is
+        // See comment in `sellToFrontier` about why `recipient` aliasing a valid selector is
         // ultimately harmless.
         bytes memory encodedBuyAmount =
-            _setOperatorAndCall(address(VAULT), data, uint32(uint256(uint160(recipient)) >> 128), _balV3Callback);
+            _setOperatorAndCall(address(VAULT), data, uint32(uint256(uint160(recipient)) >> 128), _frontierCallback);
         // buyAmount = abi.decode(abi.decode(encodedBuyAmount, (bytes)), (uint256));
         assembly ("memory-safe") {
             // We can skip all the checks performed by `abi.decode` because we know that this is the
-            // verbatim result from `balV3UnlockCallback` and that `balV3UnlockCallback` encoded the
+            // verbatim result from `frontierUnlockCallback` and that `frontierUnlockCallback` encoded the
             // buy amount correctly.
             buyAmount := mload(add(0x60, encodedBuyAmount))
         }
     }
 
-    function _balV3Callback(bytes calldata) private returns (bytes memory) {
+    function _frontierCallback(bytes calldata) private returns (bytes memory) {
         // `VAULT` doesn't prepend a selector and ABIEncode the payload. It just echoes the decoded
         // payload verbatim back to us. Therefore, we use `_msgData()` instead of the argument to
         // this function because `_msgData()` still has the first 4 bytes of the payload attached.
-        return balV3UnlockCallback(_msgData());
+        return frontierUnlockCallback(_msgData());
     }
 
-    function _setSwapParams(IBalancerV3Vault.VaultSwapParams memory swapParams, State state, bytes calldata data)
+    function _setSwapParams(IFrontierVault.VaultSwapParams memory swapParams, State state, bytes calldata data)
         private
         pure
         returns (bytes calldata)
@@ -394,14 +394,14 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
     }
 
     function _decodeUserdataAndSwap(
-        IBalancerV3Vault.VaultSwapParams memory swapParams,
+        IFrontierVault.VaultSwapParams memory swapParams,
         State state,
         bytes calldata data
     ) private DANGEROUS_freeMemory returns (bytes calldata) {
         (data, swapParams.userData) = Decoder.decodeBytes(data);
         Decoder.overflowCheck(data);
 
-        (uint256 amountIn, uint256 amountOut) = IBalancerV3Vault(msg.sender).unsafeSwap(swapParams);
+        (uint256 amountIn, uint256 amountOut) = IFrontierVault(msg.sender).unsafeSwap(swapParams);
         unchecked {
             // `amountIn` is always exactly `swapParams.amountGiven`
             NotePtr sell = state.sell();
@@ -421,8 +421,8 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
         return data;
     }
 
-    function _erc4626WrapUnwrap(IBalancerV3Vault.BufferWrapOrUnwrapParams memory wrapParams, State state) private {
-        (uint256 amountIn, uint256 amountOut) = IBalancerV3Vault(msg.sender).unsafeErc4626BufferWrapOrUnwrap(wrapParams);
+    function _erc4626WrapUnwrap(IFrontierVault.BufferWrapOrUnwrapParams memory wrapParams, State state) private {
+        (uint256 amountIn, uint256 amountOut) = IFrontierVault(msg.sender).unsafeErc4626BufferWrapOrUnwrap(wrapParams);
         unchecked {
             // `amountIn` is always exactly `wrapParams.amountGiven`
             NotePtr sell = state.sell();
@@ -434,7 +434,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
         buy.setAmount(buy.amount() + amountOut);
     }
 
-    function _balV3Pay(
+    function _frontierPay(
         IERC20 sellToken,
         address payer,
         uint256 sellAmount,
@@ -453,7 +453,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
                 ISignatureTransfer.SignatureTransferDetails({to: msg.sender, requestedAmount: sellAmount});
             _transferFrom(permit, transferDetails, sig, isForwarded);
         }
-        return IBalancerV3Vault(msg.sender).unsafeSettle(sellToken, sellAmount);
+        return IFrontierVault(msg.sender).unsafeSettle(sellToken, sellAmount);
     }
 
     // the mandatory fields are
@@ -461,7 +461,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
     // 1 - pool key tokens case
     uint256 private constant _HOP_DATA_LENGTH = 4;
 
-    function balV3UnlockCallback(bytes calldata data) private returns (bytes memory) {
+    function frontierUnlockCallback(bytes calldata data) private returns (bytes memory) {
         address recipient;
         uint256 minBuyAmount;
         uint256 hashMul;
@@ -492,7 +492,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
             }
             if (feeOnTransfer) {
                 globalSell.setAmount(
-                    _balV3Pay(globalSell.token(), payer, globalSell.amount(), permit, isForwarded, sig)
+                    _frontierPay(globalSell.token(), payer, globalSell.amount(), permit, isForwarded, sig)
                 );
             }
             state.setGlobalSellAmount(globalSell.amount());
@@ -500,17 +500,17 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
         state.checkZeroSellAmount();
         data = newData;
 
-        IBalancerV3Vault.BufferWrapOrUnwrapParams memory wrapParams;
+        IFrontierVault.BufferWrapOrUnwrapParams memory wrapParams;
         /*
-        wrapParams.kind = IBalancerV3Vault.SwapKind.EXACT_IN;
+        wrapParams.kind = IFrontierVault.SwapKind.EXACT_IN;
         wrapParams.limit = 0; // TODO: price limits for partial filling
         */
 
         // We position `swapParams` at the end of allocated memory so that when we `calldatacopy`
         // the `userData`, it ends up contiguous
-        IBalancerV3Vault.VaultSwapParams memory swapParams;
+        IFrontierVault.VaultSwapParams memory swapParams;
         /*
-        swapParams.kind = IBalancerV3Vault.SwapKind.EXACT_IN;
+        swapParams.kind = IFrontierVault.SwapKind.EXACT_IN;
         swapParams.limit = 0; // TODO: price limits for partial filling
         */
 
@@ -543,10 +543,10 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
                 Decoder.overflowCheck(data);
 
                 if (ppm & 0x400000 == 0) {
-                    wrapParams.direction = IBalancerV3Vault.WrappingDirection.WRAP;
+                    wrapParams.direction = IFrontierVault.WrappingDirection.WRAP;
                     wrapParams.wrappedToken = IERC4626(address(state.buy().token()));
                 } else {
-                    wrapParams.direction = IBalancerV3Vault.WrappingDirection.UNWRAP;
+                    wrapParams.direction = IFrontierVault.WrappingDirection.UNWRAP;
                     wrapParams.wrappedToken = IERC4626(address(state.sell().token()));
                 }
                 ppm &= 0x3fffff;
@@ -568,7 +568,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
                 msg.sender, recipient, _recipientCheckNeedsToken() ? state.buy().token() : IERC20(address(0))
             );
             uint256 globalBuyAmount =
-                Take.take(state, notes, uint32(IBalancerV3Vault.sendTo.selector), recipient, minBuyAmount);
+                Take.take(state, notes, uint32(IFrontierVault.sendTo.selector), recipient, minBuyAmount);
             if (feeOnTransfer) {
                 // We've already transferred the sell token to the vault and
                 // `settle`'d. `globalSellAmount` is the verbatim credit in that token stored by the
@@ -577,7 +577,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
                     address refundRecipient = payer == address(this) ? address(this) : _msgSender();
                     _checkRecipient(msg.sender, refundRecipient, globalSellToken);
                     Take._callSelector(
-                        uint32(IBalancerV3Vault.sendTo.selector), globalSellToken, refundRecipient, globalSellAmount
+                        uint32(IFrontierVault.sendTo.selector), globalSellToken, refundRecipient, globalSellAmount
                     );
                 }
             } else {
@@ -596,7 +596,7 @@ abstract contract BalancerV3 is SettlerSwapAbstract, FreeMemory {
                         revert(0x10, 0x24)
                     }
                 }
-                _balV3Pay(globalSellToken, payer, debt, permit, isForwarded, sig);
+                _frontierPay(globalSellToken, payer, debt, permit, isForwarded, sig);
             }
 
             bytes memory returndata;
