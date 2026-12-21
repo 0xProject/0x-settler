@@ -16,6 +16,7 @@ import {BalancerV3} from "../../core/BalancerV3.sol";
 import {EkuboV2} from "../../core/EkuboV2.sol";
 import {EkuboV3} from "../../core/EkuboV3.sol";
 import {Bebop} from "../../core/Bebop.sol";
+import {IJITSettler, JitSettler} from "../../core/JitSettler.sol";
 
 import {FreeMemory} from "../../utils/FreeMemory.sol";
 import {FastLogic} from "../../utils/FastLogic.sol";
@@ -58,7 +59,8 @@ abstract contract MainnetMixin is
     BalancerV3,
     EkuboV2,
     EkuboV3,
-    Bebop
+    Bebop,
+    JitSettler
 {
     using FastLogic for bool;
 
@@ -152,6 +154,22 @@ abstract contract MainnetMixin is
                 abi.decode(data, (address, IERC20, uint256, IDodoV2, bool, uint256));
 
             sellToDodoV2(recipient, sellToken, ppm, dodo, quoteForBase, minBuyAmount);
+        } else if (action == uint32(ISettlerActions.JIT_SETTLER.selector)) {
+            (
+                IJITSettler jitSettler,
+                IERC20 sellToken,
+                address buyToken,
+                uint256 amountIn,
+                uint256 minOut,
+                address[] memory trustedPosters
+            ) = abi.decode(data, (IJITSettler, IERC20, address, uint256, uint256, address[]));
+
+            sellToJitSettler(jitSettler, sellToken, buyToken, amountIn, minOut, trustedPosters);
+        } else if (action == uint32(ISettlerActions.JIT_REPORT_DEFAULT.selector)) {
+            (IJITSettler jitSettler, address sellToken, IERC20 buyToken, uint256 amountIn, uint256 minOut) =
+                abi.decode(data, (IJITSettler, address, IERC20, uint256, uint256));
+
+            reportJitDefault(jitSettler, sellToken, buyToken, amountIn, minOut);
         } else {
             return false;
         }
